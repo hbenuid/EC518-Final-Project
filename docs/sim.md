@@ -68,17 +68,20 @@ builds the arm from the submodule URDF on every run.
 - `scene.world(variant, target=False)` puts the arm on a floor at the origin, with lights, and names everything
   inside the arm `arm/…` (`ATTACHMENT_PREFIX`). `target=True` adds the reach target: a mocap body with a sphere that
   touches nothing.
-- `uv run python -m simgap.sim.scene --view` opens MuJoCo's viewer with a slider per motor. `--variant full`,
-  `--target` and `--save-xml <path>` (the compiled XML, for inspection only) also work.
+- `uv run python -m simgap.sim.view` (or `simgap.sim.scene --view`) drives the arm by hand in MuJoCo's viewer,
+  through the command ramp below: drag the `goal/<joint>` sliders under Control. `--variant truncated` and `--target`
+  also work. `simgap.sim.scene --save-xml <path>` writes the compiled XML, for inspection only.
 
 `scene.arm(variant)`:
 1. `MjSpec.from_file(third_party/robotic-arm/cad/robot/arm.urdf)`, with the mesh paths made absolute so the spec
    still compiles after it is attached elsewhere. Delete the jaw mimic equality.
-2. **D1 variant.** The default is `truncated` (`constants.DEFAULT_VARIANT`), PLAN.md's recommendation.
-   - `truncated`: delete `forearm_link` and everything past it. Add a 50 g tip plate body at the forearm interface
-     (forearm_link's frame on `elbow_link`), with the `tip` site at its origin. 4.06 kg turns with base_yaw.
+2. **D1 variant.** The default is `full` (`constants.DEFAULT_VARIANT`): D1 was decided Nov 17 for the full arm with
+   the wrist locked (PLAN.md).
    - `full`: delete the wrist and jaw joints, which welds those links to the elbow. The `tip` site is at `tool0`.
      5.25 kg turns with base_yaw.
+   - `truncated`: delete `forearm_link` and everything past it. Add a 50 g tip plate body at the forearm interface
+     (forearm_link's frame on `elbow_link`), with the `tip` site at its origin. 4.06 kg turns with base_yaw. It stays
+     buildable, for comparison.
 3. **Motors** on `base_yaw`, `shoulder_pitch`, `elbow_pitch`: `position` type (gain Kp, bias −Kp and −D), with the
    target limited to the joint's range. Per joint: `armature`, `damping`, `frictionloss`, and the torque cap as the
    joint's `actfrcrange`, which overwrites the URDF's 5 N·m placeholder. All come from `src/simgap/sim/constants.py`.
@@ -87,37 +90,69 @@ builds the arm from the submodule URDF on every run.
 
 The safe box and target sampling belong to the reach env, not the scene.
 
-**Starting numbers** (`constants.py`). S2 replaces Kp and D using the MKS limits and E0. Sysid fits damping and
-friction, which start at zero.
+## The command path and the gains (S2)
+
+**Why it is needed.** S1's servo took each new target as a jump. A jump asks for far more torque than the cap, so the
+joint accelerates at full torque, cannot brake in time, and overshoots: 96 % of a 0.5 rad shoulder move on the
+truncated arm and 205 % on the full arm, where base_yaw also rang 26 times. The real MKS driver never sees a jump. In
+position mode (0xF5) it ramps the motor to the target at the commanded speed and acceleration (manual V1.0.9 §9.1).
+
+**What the sim does now** (`src/simgap/sim/actuator.py`). Every target, from a policy or a viewer slider, goes
+through the same path as on the real arm:
+1. `Ramp`: a trapezoidal profile per joint toward the goal, capped at the session's **60 °/s and 200 °/s²**
+   (`configs/limits.toml`). It turns around within the cap when the goal moves behind it, and stops on the goal.
+2. `servo_ctrl`: the ramp's position plus (D/Kp)·its velocity, so the servo's force is Kp·(r − q) + D·(ṙ − q̇).
+   Without this feedforward a joint at 60 °/s trails its ramp by 1.4–2.1°. *[ours]*: [3]'s Eq. 1 has no feedforward.
+3. The position servo of `scene.py`.
+
+The real arm gets the same caps as each 0xF5 move's speed and `acc`, converted through the reduction. `acc` raises the
+speed 1 RPM every (256 − acc) × 50 µs:
+
+| joint | 60 °/s at the motor | 200 °/s² at the motor | MKS `acc` |
+|---|---|---|---|
+| base_yaw | 60 RPM | 200 RPM/s | 156 |
+| shoulder_pitch | 210 RPM | 700 RPM/s | 227 |
+| elbow_pitch | 225 RPM | 750 RPM/s | 229 |
+
+**Where the full arm can hold itself** (`actuator.holdable`). Each joint's gravity load must stay within 80 % of its
+cap, which leaves the rest for accelerating, and the tip at least 5 cm above the table. That holds in **68 % of the
+shoulder × elbow range**. No pose needs more than the shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow
+33°) needs 6.47 N·m, 95 % of it, so it holds but cannot move from there. The 20 % headroom rules out forward lean with
+the elbow raised (past shoulder 25° only an elbow below 9° is left), and 14 % of the range puts the tip below 5 cm.
+From shoulder −88° to −7°, the whole elbow range is usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
+
+**Gains** (`constants.py`), tuned for the full arm over that region. Sysid fits damping and friction, which start at
+zero; E0 revisits Kp and D.
 
 | joint | Kp (N·m/rad) | D (N·m·s/rad) | armature (kg·m²) | torque cap (N·m) |
 |---|---|---|---|---|
-| base_yaw | 300 | 5.08 | 2.45e-4 | 2.43 |
-| shoulder_pitch | 400 | 8.35 | 3.00e-3 | 5.20 |
-| elbow_pitch | 300 | 2.21 | 2.73e-3 | 6.48 |
+| base_yaw | 300 | 12.95 | 2.45e-4 | 3.19 |
+| shoulder_pitch | 700 | 22.70 | 3.00e-3 | 6.81 |
+| elbow_pitch | 300 | 6.99 | 2.73e-3 | 6.48 |
 
-- **Kp.** The shoulder's comes from the 0.5° droop budget: its peak gravity load on the truncated arm is 2.58 N·m
-  (at shoulder 0.84, elbow 1.18 rad), and 2.58 / 400 = 0.37°. base_yaw has no gravity load and the elbow very little,
-  so 300 until E0.
-- **D.** Critical damping, D = 2√(Kp·I), with I the truncated arm's link inertia at the zero pose plus the armature.
-  The full arm's inertias are up to 10× larger, so there these gains are underdamped (ζ ≈ 0.3–0.5). A test checks
-  the reference inertias against the compiled model, so a submodule bump can't leave D stale.
-- **Armature.** Rotor inertia × reduction², with typical NEMA 17 rotors (68 g·cm² for 48 mm, 54 for 40 mm). At the
-  elbow the motor's reflected inertia (2.7e-3) is twice the truncated link's own (1.35e-3).
-- **Torque cap.** Holding torque × reduction × drive efficiency. 0.45 N·m (48 mm) and 0.40 N·m (40 mm) motors; belt
-  90 %, planetary 80 %, cycloidal 55 % (the low end of `cycloidal_drive.md` §7, 5.2 N·m).
-- Motor holding torque and rotor inertia are typical NEMA 17 values. The actual motors' datasheets replace them.
+- **Kp** keeps gravity droop within 0.5° in the holdable region: the shoulder carries up to 5.45 N·m there
+  (5.45 / 700 = 0.45°), the elbow up to 2.06 (0.39°). base_yaw has no gravity load: 300 until E0.
+- **D** is critical damping at the largest link inertia each joint sees in that region (0.139, 0.181 and 0.038 kg·m²),
+  plus the armature. Everywhere else, and on the lighter truncated arm, the joint is overdamped, so it never rings. A
+  test checks these inertias against the compiled model, so a submodule bump can't leave D stale.
+- **Armature.** Rotor inertia × reduction², with typical NEMA 17 rotors (68 g·cm² for 48 mm, 54 for 40 mm).
+- **Torque cap.** Holding torque × reduction × drive efficiency. The 48 mm motors (base_yaw, shoulder) use
+  **0.59 N·m**, the 17HS19-2004S1's rating at 2.0 A, the motor robotic-arm's CAD names for the shoulder (set Nov 17;
+  `cycloidal_drive.md` §7 assumed 0.45). **It holds only with the MKS working current at 2000 mA**, an E0 check. The
+  40 mm elbow motor uses a typical 0.40 N·m. Belt 90 %, planetary 80 %, cycloidal 55 % (the low end of §7's 55–65 %).
+- The rotor inertias are typical NEMA 17 values, and the 40 mm motor's torque is too. Datasheets replace them.
 
-What the scene shows (`tests/test_scene.py`):
-- The truncated arm holds every tested pose, including its worst gravity pose, within 0.4° after 2 s.
-- The full arm at its worst pose (shoulder 48°, elbow 33°, 6.5 N·m needed) falls to the shoulder's 67° limit within
-  1 s against the 5.2 N·m cap. More evidence for D1.
-- **The cap acts on `qfrc_actuator`, not `actuator_force`.** `actuator_force` is the servo's uncapped demand (130 N·m
-  in that sag). Anything that logs simulated motor torque reads `qfrc_actuator`.
+**What the tests show** (`tests/test_scene.py`, `tests/test_actuator.py`):
+- Goal jumps on every joint of the full arm, inside the holdable region: the joint passes its goal by at most 0.38°
+  (gravity droop included), trails its ramp by at most 0.45°, ends within 0.34°, and moves the other joints by at most
+  0.35°. Peak torque is 71 % of the shoulder's cap.
+- The heaviest holdable pose holds within 0.5°. The worst pose of the whole range holds with 0.53° of droop.
+- **The cap acts on `qfrc_actuator`, not `actuator_force`.** On a raw 0.5 rad jump (no ramp), `actuator_force` is
+  the servo's uncapped demand, over 10× the cap. Anything that logs simulated motor torque reads `qfrc_actuator`.
 - With gravity off and every motor told to hold, nothing moves (< 1e-6 rad in 1 s).
 - MuJoCo Warp on CPU matches C MuJoCo to 1e-3 rad over 0.5 s, for a step command and for the capped shoulder.
 - At shoulder 67°, elbow 33°, the full arm's `tool0` is at the table surface (z = 0). The joint limits don't keep the
-  full arm off the table. The reach env's safe box has to.
+  full arm off the table; `holdable` and the safe box do.
 
 ## Environments
 

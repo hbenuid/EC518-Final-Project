@@ -1,0 +1,13 @@
+# Session motion caps, shared by the real arm and the sim (AGENTS.md "The real arm: safety rules").
+#
+# - Real arm: every 0xF5 move is sent with these as its speed and acceleration, converted through the joint's reduction
+#   to motor RPM and the MKS `acc` value (docs/methods.md, "The simulated joint").
+# - Sim: simgap.sim.actuator.Ramp moves each joint's target under the same limits, as the driver does.
+#
+# Chosen Nov 17. 60 deg/s covers [3]'s sinusoid test, which peaks at 50 deg/s. 200 deg/s^2 covers its 126 deg/s^2 peak,
+# and leaves the full arm's shoulder 0.7 N*m of torque headroom at its worst holdable pose.
+# The safe box joins this file after E0 (docs/experiments.md).
+
+[joint]
+max_speed_deg_s = 60.0
+max_accel_deg_s2 = 200.0

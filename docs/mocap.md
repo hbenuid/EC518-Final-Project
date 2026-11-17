@@ -12,7 +12,7 @@ One rigid body per link that matters, each on a 3D-printed marker mount. Where t
 | `base` | `base_link` | the robot's base frame in the mocap frame; it should not move (a check that the clamp holds) |
 | `shoulder` | `shoulder_link` | base_yaw, relative to `base` |
 | `upper_arm` | `upper_arm_link` | shoulder_pitch, relative to `shoulder` |
-| `tip` | `elbow_link`, or its tip plate (D1) | elbow_pitch, relative to `upper_arm`, and the reach error |
+| `tip` | the locked wrist or gripper, near `tool0` (D1: full arm) | elbow_pitch, relative to `upper_arm`, and the reach error |
 
 Mount rules:
 - **4–5 markers, in an asymmetric pattern** that is unique across all mounts, so Motive never swaps bodies.

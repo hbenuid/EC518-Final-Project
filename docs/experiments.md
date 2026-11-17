@@ -44,10 +44,14 @@ belt).
 3. Confirm the **sign** of each axis against the URDF (positive motion in the viewer = positive on the arm).
 4. Measure the CAN round-trip time and the achievable encoder polling rate for 1 and 3 motors.
 5. Define the **safe box**, the joint ranges allowed in experiments: inside the URDF limits by a margin, clear of the
-   table and of the arm itself. Use `third_party/robotic-arm/cad/docs/open_issues.md`'s collision notes and a sim
-   sweep. Write it into the experiment config before any policy runs.
+   table and of the arm itself, and inside the region where the full arm can hold itself (`simgap.sim.actuator.holdable`:
+   about two thirds of the shoulder × elbow range, excluding mostly forward lean with the elbow raised; `docs/sim.md`). Use
+   `third_party/robotic-arm/cad/docs/open_issues.md`'s collision notes and a sim sweep. Write it into
+   `configs/limits.toml` before any policy runs.
 6. Write the MKS driver settings in use (work mode, current, the driver's own position-loop settings if exposed) into
-   `docs/hardware.md`. They are part of the "real" being matched.
+   `docs/hardware.md`. They are part of the "real" being matched. The sim's torque caps assume the 48 mm motors
+   (base_yaw, shoulder) at **2000 mA** working current, their 17HS19-2004S1 rating: check the motor labels, set it,
+   and update `src/simgap/sim/constants.py` if either differs.
 
 ## E1: single-joint gap (Q1, Q2, H1)
 
