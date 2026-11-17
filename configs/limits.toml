@@ -3,6 +3,8 @@
 # - Real arm: every 0xF5 move is sent with these as its speed and acceleration, converted through the joint's reduction
 #   to motor RPM and the MKS `acc` value (docs/methods.md, "The simulated joint").
 # - Sim: simgap.sim.actuator.Ramp moves each joint's target under the same limits, as the driver does.
+# - [joint] holds every joint's caps except where a [joint.<name>] table gives that joint its own. The jaw's are under
+#   [gripper].
 #
 # Chosen Nov 17. 60 deg/s covers [3]'s sinusoid test, which peaks at 50 deg/s. 200 deg/s^2 covers its 126 deg/s^2 peak,
 # and leaves the full arm's shoulder 0.7 N*m of torque headroom at its worst holdable pose.
@@ -11,3 +13,19 @@
 [joint]
 max_speed_deg_s = 60.0
 max_accel_deg_s2 = 200.0
+
+# A joint's own caps, where they differ from [joint]'s. wrist_roll's 2:1 is the lowest reduction on the arm, and its
+# driver cannot ramp as gently as 200 deg/s^2: `acc` = 1, the slowest ramp, raises the speed 1 RPM every 12.75 ms
+# (MKS manual V1.0.9 §9.1), which is 235.29 deg/s^2 at the joint. Chosen Nov 17 (the user's call): wrist_roll's cap
+# is that ramp, so the sim and the driver agree. Rejected: keeping 200 and having the host ramp wrist_roll by streaming
+# 0xF5 updates.
+[joint.wrist_roll]
+max_accel_deg_s2 = 235.3
+
+# The gripper's jaws, each along its own axis (jaw_b mirrors jaw_a). Its MG996R hobby servo has no speed or
+# acceleration setting, so the host ramps its PWM target under these, as Ramp does in the sim. Chosen Nov 17: a full
+# 21 mm stroke in about 1.2 s, under the MG996R's ~44 mm/s no-load speed at the jaw (0.17 s/60 deg at 4.8 V, through
+# the 7.14 mm pinion).
+[gripper]
+max_speed_mm_s = 20.0
+max_accel_mm_s2 = 200.0

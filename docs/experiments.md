@@ -9,8 +9,10 @@ What runs on the arm, what gets measured, and how each result maps to the propos
 - **H3.** A delta action model trained on OptiTrack data closes much more of the gap than one trained on encoder data.
 
 Scope as of the re-plan (`PLAN.md`): **base_yaw** works now. **shoulder_pitch and elbow_pitch** are expected by about
-Dec 1. The wrist joints are out of scope. Reaching is therefore a **3-DOF position reach** (yaw + two pitches), and
-every method is also scored on single joints, so a result exists even if the shoulder or elbow is late.
+Dec 1. Reaching is therefore a **3-DOF position reach** (yaw + two pitches), and every method is also scored on single
+joints, so a result exists even if the shoulder or elbow is late. Since Nov 17 the wrist and gripper are drivable in
+sim too. Driving them on the arm is a *Could* in `PLAN.md`'s priority order. The protocols below are written for the
+three DRIVEN joints, and the single-joint ones apply to a wrist joint as they stand.
 
 ## Definitions
 

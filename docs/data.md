@@ -30,7 +30,7 @@ Raw streams are stored as recorded, with no resampling, smoothing or zero-shifti
 `q_mocap`, `q_sim`, the gap terms) is computed by `src/simgap/analysis/` from the raw files plus `session.json`, so a
 better axis fit or clock correction re-derives everything.
 
-`.npz` is the default container: no extra dependency, and the sizes are small (3 joints × ~200 Hz × minutes). Switch
+`.npz` is the default container: no extra dependency, and the sizes are small (3–7 joints × ~200 Hz × minutes). Switch
 to Parquet only if multi-session queries get slow.
 
 ## The one clock

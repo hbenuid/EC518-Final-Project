@@ -21,18 +21,22 @@ base_yaw axis, with Z up and X forward. The URDF is in metres, kilograms and rad
 
 | joint | drive | reduction (motor : joint) | joint per motor turn | limits (deg) | home (deg) | motor | in this project |
 |---|---|---|---|---|---|---|---|
-| `base_yaw` | GT2 belt, 120T on 20T | 6 : 1 | 60° | ±175 `[ESTIMATE]` | −169.5 | NEMA 17 × 48 mm + SERVO42D | **assembled now** |
-| `shoulder_pitch` | 21-pin cycloidal drive, shell turns with the motor | 21 : 1 | 17.1° | −120 `[ESTIMATE]` .. 67 | −118 | NEMA 17 × 48 mm (the drive's own) + SERVO42D | expected by ~Dec 1 |
-| `elbow_pitch` | EG17-G5 5:1 planetary, then GT2 90T on 20T | 22.5 : 1 | 16° | −47 .. 144 | −41 | NEMA 17 × 40 mm + SERVO42D | expected by ~Dec 1 |
-| `forearm_roll` | GT2 belt, 90T ring on 20T | 4.5 : 1 | 80° | ±166 | −160 | NEMA 17 × 40 mm + SERVO42D | out of scope |
-| `wrist_pitch` | GT2 belt, 90T on 20T | 4.5 : 1 | 80° | −150 .. 38 | −144 | NEMA 17 × 40 mm + SERVO42D | out of scope |
-| `wrist_roll` | GT2 belt, 40T on 20T | 2 : 1 | 180° | ±166 | −165 | NEMA 17 pancake + SERVO42D | out of scope |
-| `jaw_a` / `jaw_b` | MG996R pinion on two racks (b mimics a, ×−1) | — | — | ±10.5 mm each | — | MG996R hobby servo | out of scope |
+| `base_yaw` | GT2 belt, 120T on 20T | 6 : 1 | 60° | ±175 `[ESTIMATE]` | −169.5 | NEMA 17 × 48 mm + SERVO42D | **assembled now**; driven in every sim variant |
+| `shoulder_pitch` | 21-pin cycloidal drive, shell turns with the motor | 21 : 1 | 17.1° | −120 `[ESTIMATE]` .. 67 | −118 | NEMA 17 × 48 mm (the drive's own) + SERVO42D | expected by ~Dec 1; driven in every sim variant |
+| `elbow_pitch` | EG17-G5 5:1 planetary, then GT2 90T on 20T | 22.5 : 1 | 16° | −47 .. 144 | −41 | NEMA 17 × 40 mm + SERVO42D | expected by ~Dec 1; driven in every sim variant |
+| `forearm_roll` | GT2 belt, 90T ring on 20T | 4.5 : 1 | 80° | ±166 | −160 | NEMA 17 × 40 mm + SERVO42D | driven in sim (`all`); on the arm, PLAN R5 |
+| `wrist_pitch` | GT2 belt, 90T on 20T | 4.5 : 1 | 80° | −150 .. 38 | −144 | NEMA 17 × 40 mm + SERVO42D | driven in sim (`all`); on the arm, PLAN R5 |
+| `wrist_roll` | GT2 belt, 40T on 20T | 2 : 1 | 180° | ±166 | −165 | NEMA 17 pancake + SERVO42D | driven in sim (`all`); on the arm, PLAN R5 |
+| `jaw_a` / `jaw_b` | MG996R pinion on two racks (b mimics a, ×−1) | 140 rad/m (pinion pitch radius 7.14 mm) | 45 mm | ±10.5 mm each | — | MG996R hobby servo, on PWM, not CAN | driven in sim (`all`, one motor on jaw_a); on the arm, PLAN R6 |
 
 The URDF puts every effort at 5 N·m (wrist_roll 1) and every velocity at 1 rad/s (wrist_roll 2). These are
 `[ESTIMATE]` placeholders, not measurements. The positive-motion sign of every axis is also `[ESTIMATE]`
 (`cad/robot/frames.py`). Confirming the signs on the hardware is a task in `PLAN.md`: sim and real must agree on them
 before any policy runs.
+
+Since Nov 17 every joint is drivable in sim, for training and experiments (PLAN.md D1). The three DRIVEN joints
+come first on the real arm. The wrist follows on the same bus and drivers. The gripper needs a driver of its own (see
+below).
 
 robotic-arm counts reductions as **motor turns per joint turn**. `software/control/src/config.py`'s `gear_ratio` counts
 the reciprocal, **joint turns per motor turn**. This repo uses robotic-arm's direction (motor : joint) everywhere and
@@ -85,7 +89,8 @@ The manual is in `docs/papers/` and on
   Treat the driver's loop as part of "the real" and identify it rather than tune it.
 - **Bus budget.** These are estimates from frame sizes, so measure in E0. At 500 kbit/s, polling 0x31 plus an 0xF5
   command per motor fits about 190–230 Hz for **6** motors at 100 % bus load, so plan on about 100–150 Hz at a sane
-  load. That is about double for this project's 3 motors, and double again at 1 Mbit/s. With slcan,
+  load. That is about double for the 3 DRIVEN motors, roughly the 6-motor figure with the wrist driven too, and
+  double again at 1 Mbit/s. With slcan,
   request-then-wait round trips over USB likely dominate. Send all requests, then collect the replies, or use 0x01
   auto-report.
 - **Adapter firmware.** slcan (now) makes python-can timestamp frames with `time.time()` after the USB/serial path.
@@ -96,6 +101,20 @@ The manual is in `docs/papers/` and on
   only J1–J3, with placeholder ids 1–3 and `gear_ratio` 1.0. This repo keeps its own joint map
   (`src/simgap/robot/`) and confirms it on the bench (`PLAN.md`). The fixes go back upstream to `config.py` as a small
   PR.
+
+### The gripper's MG996R
+
+The gripper is not on the bus. Its MG996R hobby servo takes a 50 Hz PWM position and runs its own loop.
+- **No speed or acceleration setting.** It moves at its own speed, about 0.17 s/60° at 4.8 V, which is about
+  44 mm/s at the jaw. The host ramps the PWM target instead.
+- **No position feedback.** Without a marker on a jaw, the jaw's state is only what was commanded.
+- **Its range may not cover the jaws' travel.** ±10.5 mm per jaw is ±84° at the 7.14 mm pinion. MG996Rs commonly
+  turn about 120° over 1–2 ms pulses and more with wider ones, so check the unit in hand.
+- **0xF7 does not reach it.** Its stop is to cut the PWM or the servo's power.
+- **Stall torque** is 9.4 kgf·cm at 4.8 V and 11 at 6 V (TowerPro datasheet, unverified). That is up to about 130 N
+  across both racks at the pinion.
+
+Driving it needs its own driver (PLAN.md R6, D8).
 
 ## Home sensors
 

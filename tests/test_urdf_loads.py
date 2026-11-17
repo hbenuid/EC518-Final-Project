@@ -12,12 +12,16 @@ import pytest
 
 URDF = Path(__file__).resolve().parents[1] / "third_party" / "robotic-arm" / "cad" / "robot" / "arm.urdf"
 
-# The joints the experiments drive (docs/hardware.md); limits in degrees as the URDF states them.
+# The revolute joints with a motor (docs/hardware.md); limits in degrees as the URDF states them.
 DRIVEN = {
     "base_yaw": (-175.0, 175.0),
     "shoulder_pitch": (-120.0, 67.0),
     "elbow_pitch": (-47.0, 144.0),
+    "forearm_roll": (-166.0, 166.0),
+    "wrist_pitch": (-150.0, 38.0),
+    "wrist_roll": (-166.0, 166.0),
 }
+JAW_TRAVEL = 0.0105  # m, each jaw either way
 ALL_JOINTS = {"base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll", "wrist_pitch", "wrist_roll", "jaw_a", "jaw_b"}
 
 
@@ -42,6 +46,19 @@ def test_driven_joint_limits(model):
         j = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
         got = np.degrees(model.jnt_range[j])
         assert got == pytest.approx([lo, hi], abs=0.01), name
+
+
+def test_jaws_slide_and_mimic(model):
+    """scene.py's "all" variant keeps the URDF's one equality as the jaw mimic: jaw_b = -jaw_a."""
+    for name in ("jaw_a", "jaw_b"):
+        j = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        assert model.jnt_type[j] == mujoco.mjtJoint.mjJNT_SLIDE
+        assert model.jnt_range[j] == pytest.approx([-JAW_TRAVEL, JAW_TRAVEL])
+    assert model.neq == 1 and model.eq_type[0] == mujoco.mjtEq.mjEQ_JOINT
+    names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, model.eq_obj1id[0]),
+             mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, model.eq_obj2id[0])]
+    assert names == ["jaw_b", "jaw_a"]
+    assert model.eq_data[0, :2] == pytest.approx([0.0, -1.0])
 
 
 def test_fixed_base_and_plausible_mass(model):
