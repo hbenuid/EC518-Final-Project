@@ -7,9 +7,14 @@ manual V1.0.9 §9.1). `Ramp` is that trapezoidal profile in joint space, under t
 
 Without the ramp, a jump in the target saturates the servo at its torque cap and the joint overshoots by up to 2x
 the move (S2 in PLAN.md).
+
+Functions that take `joints` work on any set of motors, in that order: `constants.MOTORS[variant]` for a whole
+variant. Their default is the three DRIVEN joints.
 """
 
+import itertools
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,16 +31,36 @@ KD = np.array([C.KD[j] for j in C.DRIVEN])
 
 @dataclass(frozen=True)
 class Caps:
-    """Joint-space motion caps for a session."""
+    """Joint-space motion caps for a session: one for every joint, or one per joint."""
 
-    speed: float  # rad/s
-    accel: float  # rad/s^2
+    speed: float | np.ndarray  # rad/s (m/s for the jaw)
+    accel: float | np.ndarray  # rad/s^2 (m/s^2 for the jaw)
 
 
-def session_caps(path: Path = LIMITS) -> Caps:
+def session_caps(path: Path = LIMITS, joints: Sequence[str] | None = None) -> Caps:
+    """The session's caps from `configs/limits.toml`.
+
+    Without `joints`, the shared [joint] table's, as scalars: right for the DRIVEN joints, not for a joint with caps
+    of its own. With them, one cap per joint in that order: the [gripper] table's for the jaw, and for every other
+    joint its own [joint.<name>] table's (wrist_roll's acceleration), falling back on [joint]'s.
+    """
     with path.open("rb") as f:
-        joint = tomllib.load(f)["joint"]
-    return Caps(speed=np.radians(joint["max_speed_deg_s"]), accel=np.radians(joint["max_accel_deg_s2"]))
+        limits = tomllib.load(f)
+    shared = limits["joint"]
+    caps = Caps(speed=np.radians(shared["max_speed_deg_s"]), accel=np.radians(shared["max_accel_deg_s2"]))
+    if joints is None:
+        return caps
+    gripper = limits["gripper"]
+    jaw = Caps(speed=gripper["max_speed_mm_s"] * 1e-3, accel=gripper["max_accel_mm_s2"] * 1e-3)
+
+    def own(name: str) -> Caps:
+        if name in C.GRIPPER:
+            return jaw
+        table = shared | shared.get(name, {})
+        return Caps(speed=np.radians(table["max_speed_deg_s"]), accel=np.radians(table["max_accel_deg_s2"]))
+
+    pick = [own(j) for j in joints]
+    return Caps(speed=np.array([c.speed for c in pick]), accel=np.array([c.accel for c in pick]))
 
 
 class Ramp:
@@ -73,29 +98,62 @@ class Ramp:
         return self.pos.copy(), self.vel.copy()
 
 
-def servo_ctrl(pos: np.ndarray, vel: np.ndarray) -> np.ndarray:
-    """The servo target that tracks a moving ramp without lag.
+def servo_ctrl(pos: np.ndarray, vel: np.ndarray, joints: Sequence[str] = C.DRIVEN) -> np.ndarray:
+    """The servo target that tracks a moving ramp without lag, for the motors on `joints`.
 
     MuJoCo's position actuator gives Kp*(ctrl - q) - D*q'. Shifting the target by (D/Kp)*r' turns that into
     Kp*(r - q) + D*(r' - q'), so the damping acts on the tracking error's rate, and a joint moving at 60 deg/s does not
     trail its ramp by D*r'/Kp (2 deg at the shoulder). *[ours]*, not in [3]'s Eq. 1.
     """
-    return pos + KD / KP * vel
+    return pos + np.array([C.KD[j] / C.KP[j] for j in joints]) * vel
 
 
-def holdable(model: mujoco.MjModel, q, prefix: str = "", data: mujoco.MjData | None = None) -> bool:
-    """Whether the arm can hold pose `q` (the driven joints, in DRIVEN order) with margin.
+def holdable(
+    model: mujoco.MjModel,
+    q,
+    prefix: str = "",
+    data: mujoco.MjData | None = None,
+    joints: Sequence[str] = C.DRIVEN,
+    free: Sequence[str] = (),
+) -> bool:
+    """Whether the arm can hold pose `q` with margin.
 
-    Every driven joint's gravity load is within HOLD_MARGIN of its torque cap, and the tip is at least TABLE_CLEARANCE
-    above the table. On the full arm (D1) this rules out about a third of the shoulder x elbow range: mostly forward
-    lean with the elbow raised, where the shoulder would need more than 80 % of its 6.81 N*m (docs/sim.md).
+    q gives the angles of `joints`, in that order: by default the three DRIVEN joints. Every other joint keeps its
+    angle in `data` (0, the capture pose, in a fresh MjData), and a mimic joint follows its leader. The pose holds when
+    every motor's gravity load is within HOLD_MARGIN of its torque cap, and the tip is at least TABLE_CLEARANCE above
+    the table. On the full arm (D1) this rules out about a third of the shoulder x elbow range: mostly forward lean
+    with the elbow raised, where the shoulder would need more than 80 % of its 6.81 N*m (docs/sim.md).
+
+    free: joints whose angle must not matter, such as `constants.WRIST` when a policy moves the wrist. The pose then
+    holds only if it holds at every combination of FREE_GRID angles across each free joint's range. On "all", the
+    wrist moves the shoulder's load by up to 0.35 N*m and swings the tip, so with the wrist free the arm holds in 64 %
+    of shoulder x elbow, against 67 % with the wrist at 0 (docs/sim.md).
+
+    data is left at the last pose checked, at rest: with nothing free, the pose q.
     """
     d = mujoco.MjData(model) if data is None else data
-    joints = [model.joint(f"{prefix}{j}") for j in C.DRIVEN]
+    joint = {j: model.joint(f"{prefix}{j}") for j in C.JOINTS + tuple(C.MIMIC) if _has_joint(model, f"{prefix}{j}")}
+    motors = [j for j in C.JOINTS if j in joint]
+    dofs = [joint[j].dofadr[0] for j in motors]
+    limit = C.HOLD_MARGIN * np.array([C.TORQUE_CAP[j] for j in motors])
+    mimics = [(joint[f].qposadr[0], joint[lead].qposadr[0], ratio)
+              for f, (lead, ratio) in C.MIMIC.items() if f in joint and lead in joint]
+    tip = d.site(f"{prefix}tip")
+
     d.qvel[:] = 0.0
-    for joint, angle in zip(joints, q, strict=True):
-        d.qpos[joint.qposadr[0]] = angle
-    mujoco.mj_forward(model, d)  # with no velocity, qfrc_bias is the gravity load
-    gravity = np.array([d.qfrc_bias[joint.dofadr[0]] for joint in joints])
-    caps = np.array([C.TORQUE_CAP[j] for j in C.DRIVEN])
-    return bool(np.all(np.abs(gravity) <= C.HOLD_MARGIN * caps) and d.site(f"{prefix}tip").xpos[2] >= C.TABLE_CLEARANCE)
+    for name, angle in zip(joints, q, strict=True):
+        d.qpos[joint[name].qposadr[0]] = angle
+    free_adr = [joint[j].qposadr[0] for j in free]
+    grids = [np.linspace(*model.jnt_range[joint[j].id], C.FREE_GRID) for j in free]
+    for angles in itertools.product(*grids):  # one empty combination when nothing is free
+        d.qpos[free_adr] = angles
+        for follower, leader, ratio in mimics:
+            d.qpos[follower] = ratio * d.qpos[leader]
+        mujoco.mj_forward(model, d)  # with no velocity, qfrc_bias is the gravity load
+        if np.any(np.abs(d.qfrc_bias[dofs]) > limit) or tip.xpos[2] < C.TABLE_CLEARANCE:
+            return False
+    return True
+
+
+def _has_joint(model: mujoco.MjModel, name: str) -> bool:
+    return mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) >= 0

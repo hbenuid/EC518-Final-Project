@@ -25,13 +25,20 @@ Here θ̄ is the policy's position target, r the ramped target and f_j the load 
   too soft for this arm.** Static droop is τ_gravity / Kp, about 10° at the shoulder (measured in the setup spike), and
   a closed-loop stepper holds position. *[ours]* Kp is chosen per joint from a droop budget (≤ 0.5°) over the region
   where the full arm can hold itself, and D for critical damping at the largest inertia there (S2: Kp 300/700/300,
-  D 13.0/22.7/7.0). E0 revisits both. The joint torque cap (`actfrcrange`) is set explicitly from the capacity
-  estimate.
+  D 13.0/22.7/7.0). The `all` variant's wrist and gripper follow the same rule over the wrist's range: Kp 30/30/2
+  for forearm_roll, wrist_pitch and wrist_roll, and 100 N/m for the jaw, whose load cancels through the mimic, so its
+  Kp only sets a bandwidth like the others'. E0 revisits all of them. The joint torque cap (`actfrcrange`) is set
+  explicitly from the capacity estimate.
 - **The ramp.** *[ours]* In position mode (0xF5) the real driver runs a trapezoidal move to each target at the speed
   and `acc` sent with it. The session caps (`configs/limits.toml`: 60 °/s, 200 °/s²) set both: every 0xF5 carries
   them, converted to motor RPM and `acc` (`docs/sim.md`), and the sim's `Ramp` applies the same profile. The ramp is a
   known, chosen part of the command on both sides, so it is modelled, not left in the gap. Without it, S1's servo took
-  each target as a jump, saturated its torque cap and overshot by up to 2× the move.
+  each target as a jump, saturated its torque cap and overshot by up to 2× the move. Two joints differ on the real
+  side:
+  - The gripper's MG996R has no ramp of its own, so the host ramps its PWM target under the `[gripper]` caps
+    (20 mm/s, 200 mm/s²).
+  - wrist_roll's driver cannot ramp below 235.29 °/s², so its acceleration cap is 235.3 °/s², on both sides
+    (`docs/sim.md`).
 - **Velocity feedforward.** *[ours]* The damping acts on the tracking error's rate, D·(ṙ − θ̇), where [3]'s Eq. 1 has
   −D·θ̇. Otherwise a joint at 60 °/s trails its ramp by D·ṙ/Kp, 1.4–2.1°, which the real stiff loop does not.
 
@@ -62,6 +69,11 @@ tuned by the S5 sim-to-sim check (`PLAN.md`):
 | action delay | 0–2 policy steps (0–40 ms) |
 | target deadband (backlash proxy) | 0–0.5° |
 | observation noise on θ | σ = 0.05° |
+
+The absolute ranges (`damping`, `frictionloss`) are sized for the three DRIVEN joints, whose caps are 3.2–6.8 N·m.
+They do not carry over to the `all` variant's wrist and gripper. wrist_roll's whole cap is 0.29 N·m, so 0.3 N·m of
+friction would stall it. *[ours]* For those joints, scale the two ranges by the joint's cap over base_yaw's: × 0.51
+for forearm_roll and wrist_pitch, × 0.09 for wrist_roll. The jaw, in newtons, waits for E0 on the gripper.
 
 Backlash has no native MuJoCo model. The deadband on the target is a crude proxy, and it is noted as a limitation.
 Playground 1.0.1 expresses these as declarative randomization terms plus its control-delay processor

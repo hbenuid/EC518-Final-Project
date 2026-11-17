@@ -77,7 +77,7 @@ loading.
   - clamps targets to the safe box (`configs/`, from E0 in `docs/experiments.md`), and speeds and accelerations to the
     session's caps
   - has a `--dry-run` that prints the frames instead of sending them
-  - sends 0xF7 emergency stop to every mapped motor on Ctrl+C or on any exception
+  - on Ctrl+C or on any exception, sends 0xF7 emergency stop to every mapped CAN motor and cuts the gripper's PWM
 - New motion code moves one joint, slowly, first.
 
 ## Data

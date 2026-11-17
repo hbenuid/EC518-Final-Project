@@ -14,6 +14,10 @@ One rigid body per link that matters, each on a 3D-printed marker mount. Where t
 | `upper_arm` | `upper_arm_link` | shoulder_pitch, relative to `shoulder` |
 | `tip` | the locked wrist or gripper, near `tool0` (D1: full arm) | elbow_pitch, relative to `upper_arm`, and the reach error |
 
+`tip` measures elbow_pitch only while the wrist is held still. Once the wrist is driven during a session (PLAN.md R5),
+three wrist joints sit between `upper_arm` and `tip`. elbow_pitch then needs a body on `elbow_link` (an `elbow`
+mount), and each wrist joint needs a body on its child link before its angle can be read from poses.
+
 Mount rules:
 - **4–5 markers, in an asymmetric pattern** that is unique across all mounts, so Motive never swaps bodies.
 - **A wide baseline.** Angular noise is roughly marker noise divided by baseline: 0.1 mm over 100 mm is about 0.06°.

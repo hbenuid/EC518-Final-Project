@@ -7,6 +7,7 @@
 No model file is generated or committed. To look at the arm:
 
     uv run python -m simgap.sim.scene --view          # MuJoCo's viewer, driven through the ramp (simgap.sim.view)
+    uv run python -m simgap.sim.scene --variant all --view                                  # every joint driven
     uv run python -m simgap.sim.scene --variant truncated --save-xml runs/scene/truncated.xml   # for inspection only
 
 Every joint and motor number comes from `constants.py`. The URDF supplies only the geometry, the masses and the
@@ -26,13 +27,15 @@ URDF = REPO / "third_party" / "robotic-arm" / "cad" / "robot" / "arm.urdf"
 
 TIP_SITE = "tip"  # the point the reach task moves; on the truncated arm, where the tip's markers sit
 TARGET = "target"  # the reach target's mocap body and geom in `world(target=True)`
+JAW_MIMIC = "jaw_mimic"  # the "all" variant's equality: jaw_b = -jaw_a
 
 
 def arm(variant: str = C.DEFAULT_VARIANT) -> mujoco.MjSpec:
-    """The arm with position motors on the three driven joints, collisions off, and a `tip` site.
+    """The arm with position motors on the joints `constants.MOTORS[variant]` names, collisions off, and a `tip` site.
 
     variant: "truncated" keeps base, shoulder, upper arm and elbow, plus a tip plate where the forearm attaches.
-    "full" keeps every link and deletes the wrist and jaw joints, which welds those links to the elbow.
+    "full" keeps every link and deletes the wrist and jaw joints, which welds those links to the elbow. "all" keeps
+    every link and joint and drives them all: the wrist's three, and jaw_a, which jaw_b mimics.
     """
     if variant not in C.VARIANTS:
         raise ValueError(f"variant must be one of {C.VARIANTS}, not {variant!r}")
@@ -44,14 +47,22 @@ def arm(variant: str = C.DEFAULT_VARIANT) -> mujoco.MjSpec:
     # writing the XML elsewhere.
     for mesh in spec.meshes:
         mesh.file = str(URDF.parent / mesh.file)
-    for equality in list(spec.equalities):  # the jaw mimic (jaw_b = -jaw_a); the gripper is out of scope
-        spec.delete(equality)
+    # The URDF's one equality is the jaw mimic, jaw_b = -jaw_a. Only "all" keeps the jaws' joints, and the mimic.
+    (mimic,) = spec.equalities
+    if variant == "all":
+        mimic.name = JAW_MIMIC
+        mimic.solref = C.MIMIC_SOLREF
+        mimic.solimp = C.MIMIC_SOLIMP
+    else:
+        spec.delete(mimic)
 
     if variant == "truncated":
         _truncate(spec)
-    else:
+    elif variant == "full":
         _weld_past_elbow(spec)
-    _drive(spec)
+    else:
+        _add_tip(spec)
+    _drive(spec, C.MOTORS[variant])
     # Self-contact between neighbouring link meshes made base_yaw drift in the setup spike (docs/sim.md). The joint
     # limits and the safe box keep the arm clear instead.
     for geom in spec.geoms:
@@ -121,16 +132,30 @@ def _weld_past_elbow(spec: mujoco.MjSpec) -> None:
     """Delete every joint past the elbow, which welds the forearm, wrist and jaws to elbow_link."""
     for name in [j.name for j in spec.joints if j.name not in C.DRIVEN]:
         spec.delete(spec.joint(name))
+    _add_tip(spec)
+
+
+def _add_tip(spec: mujoco.MjSpec) -> None:
+    """The `tip` site at tool0, the URDF's tool frame on wrist_roll_link."""
     spec.body("tool0").add_site(name=TIP_SITE, size=[0.006, 0.0, 0.0], rgba=[0.95, 0.45, 0.1, 1.0])
 
 
-def _drive(spec: mujoco.MjSpec) -> None:
-    """[3]'s simulated joint on each driven joint: a position servo plus armature, friction and a torque cap.
+def _drive(spec: mujoco.MjSpec, motors: tuple[str, ...]) -> None:
+    """[3]'s simulated joint on each joint in `motors`: a position servo plus armature, friction and a torque cap.
 
     The motor is a MuJoCo `position`-type actuator: force = Kp*(ctrl - q) - D*q', so I*q'' = Kp*(target - q) - D*q'
-    + load, as in docs/methods.md. ctrl is the joint target in radians, limited to the joint's range.
+    + load, as in docs/methods.md. ctrl is the joint target in radians (metres for the jaw), limited to the joint's
+    range. A joint that follows another through `constants.MIMIC` gets no motor and no numbers of its own: its
+    leader's motor carries both, and the URDF's effort placeholder comes off it.
     """
-    for name in C.DRIVEN:
+    for follower, (leader, _) in C.MIMIC.items():
+        if leader in motors:
+            joint = spec.joint(follower)
+            joint.armature = 0.0
+            joint.damping[0] = 0.0
+            joint.frictionloss = 0.0
+            joint.actfrclimited = mujoco.mjtLimited.mjLIMITED_FALSE
+    for name in motors:
         joint = spec.joint(name)
         joint.armature = C.ARMATURE[name]
         joint.damping[0] = C.DAMPING[name]
@@ -168,8 +193,9 @@ def main(argv: list[str] | None = None) -> None:
     model = spec.compile()
     shoulder = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, f"{C.ATTACHMENT_PREFIX}shoulder_link")
     print(f"{spec.modelname}: {model.nq} joints, {model.nu} motors, {model.body_subtreemass[shoulder]:.3f} kg turns with base_yaw")
-    for name in C.DRIVEN:
-        print(f"  {name:15s} Kp {C.KP[name]:5.0f}  D {C.KD[name]:5.2f}  armature {C.ARMATURE[name]:.2e}  cap ±{C.TORQUE_CAP[name]:.2f} N·m")
+    for name in C.MOTORS[args.variant]:
+        unit = "N" if name in C.GRIPPER else "N·m"
+        print(f"  {name:15s} Kp {C.KP[name]:5.0f}  D {C.KD[name]:5.2f}  armature {C.ARMATURE[name]:.2e}  cap ±{C.TORQUE_CAP[name]:.2f} {unit}")
     if args.save_xml:
         args.save_xml.parent.mkdir(parents=True, exist_ok=True)
         args.save_xml.write_text(spec.to_xml())
