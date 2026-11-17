@@ -10,7 +10,9 @@ moves, change it here and say why in the commit.
 - **Arm:**
   - **base_yaw** is assembled and drivable over CAN.
   - **shoulder_pitch and elbow_pitch** are expected by **~Dec 1**.
-  - The wrist joints and gripper are **out of scope**.
+  - The wrist joints and gripper are **out of scope** for control. **D1 (Nov 17): they stay mounted, locked**, so
+    the experiments run the full arm. It can hold itself in about two thirds of its shoulder × elbow range, with the
+    48 mm motors at 0.59 N·m (MKS current 2000 mA; `docs/sim.md`).
 - **OptiTrack**: access is arranged, but nothing has been streamed yet.
 - **Sim stack: MuJoCo Playground 1.0.1** (PyTorch + MuJoCo Warp + RSL-RL), chosen Nov 17 over the frozen JAX 0.2.0.
   The reasons and the fallback are in `docs/sim.md`.
@@ -67,20 +69,24 @@ lists what it blocks.
 - [x] Repo set up: docs, PLAN, robotic-arm submodule, uv project (Playground 1.0.1, CPU/CUDA PyTorch), URDF load
       test, report skeleton, SCC job template
 - [x] Playground 1.0.1 spike and SCC CUDA 13 driver check (`docs/sim.md`)
-- [ ] **D1–D7 decided** (below)
+- [ ] **D1–D7 decided** (below). D1 decided Nov 17.
 - [x] S1 `src/simgap/sim/scene.py`: the arm's `MjSpec` from the submodule URDF (`docs/sim.md` "Building the model").
       Both D1 variants, actuators on the three driven joints, explicit torque caps, collisions off, a `tip` site, and
       the `Reach3` target. A test that it compiles and holds a pose. *Blocks S2, S3.*
       Done Nov 17: starting gains, armature and caps in `constants.py`; the truncated arm holds within 0.4°, the full
       arm's shoulder falls to its limit at its worst pose; MuJoCo Warp matches C MuJoCo.
-- [ ] S2 Actuator model: [3]'s reference model, a critically damped position servo (MuJoCo `position` actuator with
+- [x] S2 Actuator model: [3]'s reference model, a critically damped position servo (MuJoCo `position` actuator with
       `kp`, `kv` and `armature`), Kp and D picked per joint within the MKS speed and acceleration limits
       (`docs/methods.md` "The simulated joint"). This is the sim that every method is measured against. *Blocks S3,
       M-all.*
+      Done Nov 17, for the full arm (D1): targets go through the driver's trapezoidal ramp at the session caps
+      (`configs/limits.toml`, 60 °/s and 200 °/s²) with velocity feedforward; Kp 300/700/300, D critical at the
+      largest holdable inertia. Goal jumps now pass the goal by ≤ 0.45° (was up to 205 %). `actuator.holdable` marks
+      where the full arm can hold itself: 68 % of the shoulder × elbow range with 0.59 N·m motors.
 - [ ] S3 Playground envs, after the SO-101 pick-cube pattern, registered through `simgap.sim.train`. Train both
       nominal and DR (M1 ranges in `docs/methods.md`). *Blocks S4.*
       - `ArmJointTrack-<joint>` (one joint follows a reference window), trained to convergence on the desktop CPU
-      - `ArmReach3` (tip to a target in the safe box), CPU smoke run only
+      - `ArmReach3` (tip to a target in the safe box, which sits inside `actuator.holdable`), CPU smoke run only
 - [ ] S4 SCC environment (`docs/scc.md`), and `ArmReach3` trained there, nominal and DR. **Milestone 1.**
 - [ ] R1 `simgap.robot`: a CAN bus layer ported from robotic-arm's `motor_driver.py`. *Blocks R2, R3.*
       - The joint map, `reduction`, the safe box, `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
@@ -147,7 +153,7 @@ lists what it blocks.
 
 | # | decision | default / recommendation | decide by |
 |---|---|---|---|
-| D1 | What is mounted past the elbow during experiments | **Recommend nothing past `elbow_link` plus a light marker/tip plate.** Shoulder peak gravity torque is 2.5 vs 6.5 N·m. In sim, the full arm's shoulder falls under the URDF's 5 N·m cap, and the truncated arm holds. There are also no unpowered wrist joints to lock. Full arm only if the wrist joints can be locked mechanically, and then with a reduced safe box. `scene.py` builds both variants. | Nov 20 (S1 needs it) |
+| D1 | What is mounted past the elbow during experiments | **Decided Nov 17: the full arm, with the wrist and gripper locked.** Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.47 N·m) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range, ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The sim welds the wrist, so the real wrist must not move: lock it mechanically, or hold it with its motors powered. The truncated arm (2.5 N·m peak) stays buildable in `scene.py` for comparison. | ~~Nov 20~~ done |
 | D2 | Where the shared raw data lives | SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder | first recording (R3) |
 | D3 | Final report and presentation requirements: length, format, presentation date and length | Get them from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | Nov 20 |
 | D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
@@ -160,7 +166,7 @@ lists what it blocks.
 | risk | effect | mitigation |
 |---|---|---|
 | Shoulder or elbow later than ~Dec 1 | No hardware reaching | Single-joint results are the floor (priority order). Reaching stays sim-only plus whatever joints exist. |
-| Shoulder torque short of the load | Stalls, lost steps, unsafe | D1 (truncate past the elbow). Safe box away from the stretched-out poses. The stepper's closed loop reports a shaft error (0x39), so log it. |
+| Shoulder torque short of the load | Stalls, lost steps, unsafe | D1 kept the full arm, so the arm stays where `actuator.holdable` allows (20 % torque headroom) and the safe box sits inside that. The stepper's closed loop reports a shaft error (0x39), so log it. If E0 shows less torque than estimated, the truncated arm is the fallback. |
 | CAN polling too slow for a feedback loop | Reality shaping's feedback runs slow | Measure in R2 first. Fall back to feedforward-only shaping on top of the driver's internal loop, and report it as a limitation. |
 | OptiTrack precision vs ±0.38° backlash | H1 unresolvable on small effects | Wide marker baselines. Measure the noise floor at rest each session. Large-amplitude reversals. |
 | Lab time scarce | Few OptiTrack sessions | Encoder-only work between sessions. The logger is tested against a fake NatNet stream. Each session runs a fixed script. |

@@ -14,27 +14,37 @@ The notes below on [2] and [3] come from reading the full papers and ASAP's sour
 ## The simulated joint (shared by every method)
 
 Every method is measured against one definition of "the simulated joint". It is [3]'s reference model (Eq. 1), a
-position servo:
+position servo, fed through the same command ramp the real driver applies:
 
-    I·θ̈ = Kp·(θ̄ − θ) − D·θ̇ + f_j
+    I·θ̈ = Kp·(r − θ) + D·(ṙ − θ̇) + f_j,    r = Ramp(θ̄)
 
-Here θ̄ is the policy's position target and f_j the load from the links. In MuJoCo this is a `position` actuator
-(`kp` = Kp, `kv` = D), plus the joint's `armature` and the links' inertia. [3]'s servo used Kp = 30 N·m/rad,
-D = 3.46 and I = 0.1 kg·m², so ω_n ≈ 17 rad/s and ζ ≈ 1. **That is too soft for this arm.** Static droop is
-τ_gravity / Kp, about 10° at the shoulder (measured in the setup spike, `docs/sim.md`), and a closed-loop stepper
-holds position. *[ours]* Kp is chosen per joint from a droop budget (≤ 0.5°) and the bandwidth the real joint reaches
-in E0, and D for critical damping. The joint torque cap (`actfrcrange`) is set explicitly from the capacity estimate.
+Here θ̄ is the policy's position target, r the ramped target and f_j the load from the links. In MuJoCo the servo is a
+`position` actuator (`kp` = Kp, `kv` = D), plus the joint's `armature` and the links' inertia (`docs/sim.md`).
 
-The real driver does not behave this way. In position mode (0xF5) it runs a trapezoidal move to the target, and its own
-loop is stiff, so load barely changes the joint's response. That mismatch is part of the gap the methods have to close.
-It is not modelled into the nominal sim.
+- **Gains.** [3]'s servo used Kp = 30 N·m/rad, D = 3.46 and I = 0.1 kg·m², so ω_n ≈ 17 rad/s and ζ ≈ 1. **That is
+  too soft for this arm.** Static droop is τ_gravity / Kp, about 10° at the shoulder (measured in the setup spike), and
+  a closed-loop stepper holds position. *[ours]* Kp is chosen per joint from a droop budget (≤ 0.5°) over the region
+  where the full arm can hold itself, and D for critical damping at the largest inertia there (S2: Kp 300/700/300,
+  D 13.0/22.7/7.0). E0 revisits both. The joint torque cap (`actfrcrange`) is set explicitly from the capacity
+  estimate.
+- **The ramp.** *[ours]* In position mode (0xF5) the real driver runs a trapezoidal move to each target at the speed
+  and `acc` sent with it. The session caps (`configs/limits.toml`: 60 °/s, 200 °/s²) set both: every 0xF5 carries
+  them, converted to motor RPM and `acc` (`docs/sim.md`), and the sim's `Ramp` applies the same profile. The ramp is a
+  known, chosen part of the command on both sides, so it is modelled, not left in the gap. Without it, S1's servo took
+  each target as a jump, saturated its torque cap and overshot by up to 2× the move.
+- **Velocity feedforward.** *[ours]* The damping acts on the tracking error's rate, D·(ṙ − θ̇), where [3]'s Eq. 1 has
+  −D·θ̇. Otherwise a joint at 60 °/s trails its ramp by D·ṙ/Kp, 1.4–2.1°, which the real stiff loop does not.
 
-The policy runs at **50 Hz**, as in [2]. [3] does not state its policy rate. Physics runs at 500 Hz.
+What stays in the gap, for the methods to close: the driver's own loop (stiff, its gains not writable, issue #41)
+against this servo, how load changes the response, backlash and compliance after the encoder, friction, and timing.
+
+The policy runs at **50 Hz**, as in [2]. [3] does not state its policy rate. Physics runs at 500 Hz, and the ramp
+advances every physics step.
 
 ## M0: nominal
 
-The policy is trained in the nominal sim and deployed as-is. Each target is sent as a 0xF5 absolute move. The speed
-argument is set from the target change over one policy step, capped by the session's caps.
+The policy is trained in the nominal sim and deployed as-is. Each target is sent as a 0xF5 absolute move, with the
+session caps as its speed and `acc`, so the driver ramps to it as the sim's `Ramp` does.
 
 ## M1: domain randomization [4]
 

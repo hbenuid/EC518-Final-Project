@@ -16,7 +16,7 @@ HOLD_BUDGET = np.radians(0.5)  # the droop budget KP was chosen for (constants.p
 # The truncated arm's worst shoulder gravity load (2.58 N*m) is at shoulder 0.843, elbow 1.18 rad.
 TRUNCATED_POSES = [(0.0, 0.0, 0.0), (0.5, 0.843, 1.18), (-1.0, -1.0, 1.5)]
 FULL_LOW_LOAD_POSE = (0.0, -1.0, 1.5)  # 0.1 N*m at the shoulder, 1.2 at the elbow
-FULL_WORST_POSE = (0.0, 0.843, 0.569)  # 6.5 N*m at the shoulder, above its 5.2 N*m cap
+FULL_WORST_POSE = (0.0, 0.843, 0.569)  # 6.47 N*m at the shoulder, 95 % of its 6.81 N*m cap
 
 
 @pytest.fixture(scope="module", params=C.VARIANTS)
@@ -103,17 +103,6 @@ def test_tip_plate_mass():
     )
 
 
-def test_link_inertia_ref_matches_the_model():
-    """KD is computed from LINK_INERTIA_REF; a submodule bump that moves the masses must update it."""
-    m = scene.arm("truncated").compile()
-    d = mujoco.MjData(m)
-    mujoco.mj_forward(m, d)
-    full_m = np.zeros((m.nv, m.nv))
-    mujoco.mj_fullM(m, d, full_m)
-    link_inertia = np.diag(full_m) - m.dof_armature
-    assert link_inertia == pytest.approx([C.LINK_INERTIA_REF[j] for j in C.DRIVEN], rel=0.02)
-
-
 @pytest.mark.parametrize("pose", TRUNCATED_POSES)
 def test_truncated_arm_holds_poses(pose):
     m = scene.arm("truncated").compile()
@@ -128,17 +117,26 @@ def test_full_arm_holds_a_low_load_pose():
     assert np.abs(d.qpos - FULL_LOW_LOAD_POSE).max() < HOLD_BUDGET
 
 
-def test_full_arm_shoulder_sags_where_gravity_exceeds_its_cap():
-    """The torque cap is live: the full arm's worst pose needs 6.5 N*m at the shoulder, and the cap is 5.2."""
+def test_torque_cap_is_live():
+    """A raw jump in the target (no ramp) asks the shoulder for far more than its cap; the joint gets the cap."""
     m = scene.arm("full").compile()
-    d = settle(m, FULL_WORST_POSE, seconds=1.0)
-    shoulder = m.jnt_qposadr[joint_id(m, "shoulder_pitch")]
-    assert abs(d.qpos[shoulder] - FULL_WORST_POSE[1]) > np.radians(2.0)
+    dof = m.jnt_dofadr[joint_id(m, "shoulder_pitch")]
+    d = mujoco.MjData(m)
+    d.qpos[:] = FULL_LOW_LOAD_POSE
+    d.ctrl[:] = FULL_LOW_LOAD_POSE
+    d.ctrl[1] += 0.5
+    mujoco.mj_step(m, d)
     # The joint cap clamps the torque reaching the joint (qfrc_actuator). actuator_force is the servo's uncapped
     # demand, so anything that logs motor torque reads qfrc_actuator.
-    dof = m.jnt_dofadr[joint_id(m, "shoulder_pitch")]
-    assert abs(d.qfrc_actuator[dof]) == pytest.approx(C.TORQUE_CAP["shoulder_pitch"], rel=1e-3)
-    assert abs(d.actuator_force[1]) > C.TORQUE_CAP["shoulder_pitch"]
+    assert abs(d.qfrc_actuator[dof]) == pytest.approx(C.TORQUE_CAP["shoulder_pitch"], rel=1e-6)
+    assert abs(d.actuator_force[1]) > 10 * C.TORQUE_CAP["shoulder_pitch"]
+
+
+def test_full_arm_holds_its_worst_pose_just_inside_the_cap():
+    """With 0.59 N*m motors the shoulder's cap (6.81 N*m) covers the full arm's worst pose (6.47), barely."""
+    m = scene.arm("full").compile()
+    d = settle(m, FULL_WORST_POSE, seconds=2.0)
+    assert np.abs(d.qpos - FULL_WORST_POSE).max() < np.radians(1.0)
 
 
 def test_no_spurious_forces(model):
@@ -179,7 +177,7 @@ def test_world_target_touches_nothing():
 
 @pytest.mark.parametrize(("variant_name", "pose", "ctrl"), [
     ("truncated", (0.0, 0.0, 0.0), (0.5, 0.6, 1.0)),  # a step command on every joint
-    ("full", FULL_WORST_POSE, FULL_WORST_POSE),  # the shoulder against its torque cap
+    ("full", FULL_LOW_LOAD_POSE, (0.0, -0.5, 1.5)),  # a raw 0.5 rad jump: the shoulder at its torque cap
 ])
 def test_mujoco_warp_steps_like_mujoco(variant_name, pose, ctrl):
     """Playground trains on MuJoCo Warp. Its CPU result matches C MuJoCo on our scene: caps, armature, integrator."""

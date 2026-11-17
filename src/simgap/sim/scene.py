@@ -6,8 +6,8 @@
 
 No model file is generated or committed. To look at the arm:
 
-    uv run python -m simgap.sim.scene --view                     # MuJoCo's viewer, one slider per motor
-    uv run python -m simgap.sim.scene --variant full --save-xml runs/scene/full.xml   # for inspection only
+    uv run python -m simgap.sim.scene --view          # MuJoCo's viewer, driven through the ramp (simgap.sim.view)
+    uv run python -m simgap.sim.scene --variant truncated --save-xml runs/scene/truncated.xml   # for inspection only
 
 Every joint and motor number comes from `constants.py`. The URDF supplies only the geometry, the masses and the
 joint limits.
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--variant", choices=C.VARIANTS, default=C.DEFAULT_VARIANT, help="D1 variant (PLAN.md)")
     parser.add_argument("--target", action="store_true", help="add the reach target")
     parser.add_argument("--save-xml", type=Path, metavar="PATH", help="write the compiled model's XML here")
-    parser.add_argument("--view", action="store_true", help="open MuJoCo's interactive viewer")
+    parser.add_argument("--view", action="store_true", help="drive the arm in MuJoCo's viewer (simgap.sim.view)")
     args = parser.parse_args(argv)
 
     spec = world(args.variant, target=args.target)
@@ -175,9 +175,9 @@ def main(argv: list[str] | None = None) -> None:
         args.save_xml.write_text(spec.to_xml())
         print(f"wrote {args.save_xml}")
     if args.view:
-        from mujoco import viewer  # imported here: it needs a display, which SCC jobs and tests don't have
+        from simgap.sim import view
 
-        viewer.launch(model)
+        view.run(args.variant, args.target)
 
 
 if __name__ == "__main__":

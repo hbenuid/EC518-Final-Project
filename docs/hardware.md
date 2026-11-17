@@ -107,7 +107,9 @@ or from a fixed jig pose (`docs/mocap.md`).
 
 ## Known mechanical limits that shape the experiments
 
-- **Shoulder torque.** `cycloidal_drive.md` §7 estimates the drive at **5.2–6.1 N·m practical**: 0.45 N·m × 21 at
+- **Shoulder torque.** The sim uses **6.81 N·m** (Nov 17): 0.59 N·m, the 17HS19-2004S1's rating at 2.0 A, × 21 at
+  55 % efficiency. That covers the full arm's 6.5 N·m peak, barely, and only with the MKS working current at
+  2000 mA (`docs/sim.md`, E0). `cycloidal_drive.md` §7 estimates the drive at **5.2–6.1 N·m practical**: 0.45 N·m × 21 at
   55–65 % efficiency. It is not backdrivable. Measured on the URDF in MuJoCo 4.0.1, the peak static gravity torque
   over the shoulder × elbow range is:
   - full arm, wrist joints at 0: **6.5 N·m** at the shoulder (at shoulder 48°, elbow 33°), 2.1 N·m at the elbow
