@@ -1,0 +1,75 @@
+[project]
+name = "simgap"
+version = "0.1.0"
+description = "EC518 final project: closing the sim-to-real gap on a low-cost 3D-printed arm"
+readme = "README.md"
+# Playground 1.0.1 needs >=3.12,<3.14; reaf-sim <3.15. One minor version for every machine (.python-version).
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "mujoco==4.0.1",   # the version Playground 1.0.1 was checked with (docs/sim.md); the URDF test uses it
+    "numpy>=2.0",
+]
+
+[project.optional-dependencies]
+# Simulation and training: MuJoCo Playground 1.0.1 (PyTorch + MuJoCo Warp + RSL-RL), pinned exactly because the env
+# registry is private API (docs/sim.md). Pick exactly one of `cpu` / `cuda` with it.
+sim = ["playground[rl]==1.0.1"]
+cpu = ["torch==2.13.0", "torchvision==0.28.0"]    # the desktop (AMD GPU, no CUDA): CPU wheels, no NVIDIA libraries
+cuda = ["torch==2.13.0", "torchvision==0.28.0"]   # SCC: CUDA 13.0 wheels (driver 610.57.04 checked, docs/scc.md)
+# The real arm: CAN (MKS SERVO42D via the CANable), serial-port detection, OptiTrack NatNet.
+robot = [
+    "python-can>=4.6.1",
+    "pyserial>=3.5",
+    "natnet>=0.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.16",
+]
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu130", extra = "cuda" },
+]
+torchvision = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu130", extra = "cuda" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+# Lint only (`uv run ruff check`); `ruff format` is not adopted, as in robotic-arm.
+line-length = 120
+extend-exclude = ["third_party"]   # robotic-arm is linted in its own repo, under its own config
+
+[tool.ruff.lint]
+# ruff's defaults plus pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify - robotic-arm's set.
+extend-select = ["E", "F", "I", "UP", "B", "SIM"]
+# F401 is reported, never auto-removed: fix-on-save would delete an import typed before its first use.
+unfixable = ["F401"]
+ignore = [
+    "E501",    # line length: no formatter, long lines are allowed
+    "E741",    # ambiguous names (l / I / O): allowed where they are the domain's own symbols
+]

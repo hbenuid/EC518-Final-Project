@@ -1,0 +1,37 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc} % Times in the IEEE fonts under XeTeX/Tectonic; harmless under pdfLaTeX
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+
+\graphicspath{{figures/}}
+\hyphenation{OptiTrack} % never split it
+
+% Placeholder marker: renders in red so nothing unfinished slips into the submission.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\begin{document}
+
+\title{Closing the Sim-to-Real Gap on a Low-Cost 3D-Printed Robot Arm}
+
+\author{\IEEEauthorblockN{Benjamin Hsu and Thanumaliyen Jayakumar}
+\IEEEauthorblockA{ENG EC518 Robot Learning Final Report\\
+Email: bhsu25@bu.edu, Thanu@bu.edu}}
+
+\maketitle
+
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/related-work}
+\input{sections/method}
+\input{sections/experiments}
+\input{sections/results}
+\input{sections/discussion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

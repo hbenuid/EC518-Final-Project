@@ -1,0 +1,106 @@
+# EC518 Final Project: closing the sim-to-real gap on the robotic arm
+
+BU EC518 Robot Learning final project, by Benjamin Hsu and Thanumaliyen Jayakumar. It replicates two sim-to-real
+methods on the low-cost 3D-printed arm from robotic-arm and compares them with domain randomization:
+- ASAP's delta action model, fitted twice, once on encoder data and once on OptiTrack data
+- actuator reality shaping
+
+The proposal is `docs/proposal.pdf`. **The live plan is `PLAN.md`**: milestones, tasks, open decisions, risks. Read it
+before starting work, and tick its boxes as tasks finish.
+
+This file holds the working rules. Claude Code reads it, and the rules hold for people too. It is named `AGENTS.md`
+and there is no `CLAUDE.md`, as in robotic-arm. Never add a `CLAUDE.md` or `CLAUDE.local.md`, or this file stops
+loading.
+
+## Map
+
+- `docs/hardware.md`: the arm (joints, reductions, encoders, CAN, the limits that shape the experiments)
+- `docs/sim.md`: the Playground 1.0.1 stack, the arm's scene, the environments, randomization, sysid, and what the
+  setup spike measured
+- `docs/methods.md`: what is implemented of DR, ASAP and reality shaping, and how it departs from the papers
+- `docs/mocap.md`: OptiTrack markers, rigid bodies, NatNet, joint angles from poses
+- `docs/data.md`: the trial log format, the one clock, the splits
+- `docs/experiments.md`: protocols E0–E2, metrics, which question each answers
+- `docs/scc.md`: training on BU SCC
+- `src/simgap/`: the code (`sim/`, `robot/`, `mocap/`, `record/`, `methods/`, `analysis/`)
+- `configs/` (TOML), `scc/`, `tests/`, `report/`, and `third_party/robotic-arm/` (submodule)
+- `docs/papers/` (git-ignored): local PDFs of [2], [3] and the MKS SERVO42D CAN manual V1.0.9. Source:
+  github.com/makerbase-motor/MKS-SERVO42D-57D, `User Manual/V1.0.9`. Command semantics are checked against the
+  manual, not against memory.
+
+## Git workflow
+
+- Two people push here. **Work on a branch** named `<area>/<topic>`, for example `sim/reach-env` or
+  `robot/can-bus`. Open a PR to `main` with `gh pr create --base main`, and merge it with a merge commit
+  (`gh pr merge <n> --merge`) once the checks below pass. Never commit to `main` directly.
+- Claude commits, pushes, opens PRs or merges only when asked. An instruction to "commit" means the current branch.
+- Commit subject: `<area>: what changed`. Areas: `sim`, `robot`, `mocap`, `record`, `methods`, `analysis`,
+  `report`, `docs`, `tooling`, `deps`. The body says why, plus any measured number the change produced or changed
+  (polling rate, gap RMS, fitted offsets).
+- Before a PR: `uv run ruff check` clean, `uv run pytest` green.
+
+## The robotic-arm submodule
+
+- `third_party/robotic-arm` is [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at a commit. Clone with
+  `git clone --recurse-submodules`, or run `git submodule update --init` after a plain clone.
+- **Never edit files inside the submodule from here.** A fix to the arm's URDF, CAD or `config.py` is made in
+  robotic-arm under its own rules (its `AGENTS.md`: a worktree, a branch, a PR), then pulled in by bumping the pin.
+- Bumping the pin is a deliberate commit:
+  `git -C third_party/robotic-arm fetch && git -C third_party/robotic-arm checkout <sha>`, then commit with
+  `deps: robotic-arm <short-sha> - <why>`. Re-run the tests (the URDF load test checks the model still builds) and
+  check the scene still builds (`docs/sim.md`). Results recorded under one pin are compared with results under another only with care: a changed
+  mass or limit changes the sim.
+- The simulator's model is **built in code** from the submodule's `cad/robot/arm.urdf` by `src/simgap/sim/scene.py`,
+  which returns a `mujoco.MjSpec` (`docs/sim.md`). No model file is committed or hand-edited. Every sim number
+  (gains, armature, force caps) lives in `src/simgap/sim/constants.py`, never inherited silently from the URDF.
+
+## Toolchain
+
+- **uv only, never `pip install`.** Use `uv add <pkg>` (or `uv add --optional sim <pkg>`), and commit
+  `pyproject.toml` and `uv.lock`. Python is 3.13 (`.python-version`). The extras are:
+  - `sim`: MuJoCo Playground **1.0.1**, pinned exactly (PyTorch + MuJoCo Warp + RSL-RL; `docs/sim.md`)
+  - `cpu` / `cuda`: PyTorch 2.13.0 CPU wheels (desktop) or CUDA 13.0 wheels (SCC). These two conflict, so pick one.
+  - `robot`: python-can, pyserial, natnet
+
+  The desktop syncs `uv sync --extra sim --extra cpu --extra robot`. SCC syncs `uv sync --extra sim --extra cuda`.
+- Bump Playground only on purpose. Our env registration uses its private `_src` registry, and a patch release can
+  break it.
+- Lint with `uv run ruff check`. Config is in `pyproject.toml`: lint only, no formatter. Every `zip()` takes `strict=`.
+- Test with `uv run pytest`. Tests never touch hardware, the network or a GPU. Hardware code is tested against a fake
+  bus.
+
+## The real arm: safety rules
+
+- **Claude never runs anything that moves the arm unless the user says to, for that run, in this session.** Reading
+  encoders and status is fine once the user has the bus connected.
+- Every script that can move a motor:
+  - clamps targets to the safe box (`configs/`, from E0 in `docs/experiments.md`), and speeds and accelerations to the
+    session's caps
+  - has a `--dry-run` that prints the frames instead of sending them
+  - sends 0xF7 emergency stop to every mapped motor on Ctrl+C or on any exception
+- New motion code moves one joint, slowly, first.
+
+## Data
+
+- Raw recordings live in `data/` and are never committed. `docs/data.md` covers the layout, and `PLAN.md` says where
+  the shared copy lives. Never modify a raw file. Every derived quantity is recomputed from raw.
+- The train/test split is fixed in `configs/` before the data it governs is recorded. Test trials are never used to
+  fit anything.
+- Training outputs go in `runs/<run>/`, which is git-ignored. Results that the report cites are regenerated by a
+  script in `src/simgap/analysis/` from raw data and named runs, never edited by hand.
+
+## SCC
+
+- Follow `docs/scc.md`. Claude never tries to log in. It checks with `ssh -O check scc`, and if no shared connection
+  is up, it asks the user to run `ssh -fN scc`.
+- Never use `rsync --delete` toward SCC. Keep environments, caches and data under `/projectnb/rlvn/students/$USER/`,
+  never in the 10 GB home.
+
+## Docs
+
+- Docs describe the current state and the reasons for it. `PLAN.md` is the one place for dates, status and open
+  decisions.
+- When a measurement replaces an assumption (a CAN id, a sign, a polling rate, a backlash), update the doc that stated
+  the assumption in the same commit.
+- The report (`report/`, IEEEtran) builds with `make` in `report/`. `\todo{}` marks placeholders in red, and none
+  remain at submission.
