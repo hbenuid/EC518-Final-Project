@@ -68,9 +68,11 @@ lists what it blocks.
       test, report skeleton, SCC job template
 - [x] Playground 1.0.1 spike and SCC CUDA 13 driver check (`docs/sim.md`)
 - [ ] **D1–D7 decided** (below)
-- [ ] S1 `src/simgap/sim/scene.py`: the arm's `MjSpec` from the submodule URDF (`docs/sim.md` "Building the model").
+- [x] S1 `src/simgap/sim/scene.py`: the arm's `MjSpec` from the submodule URDF (`docs/sim.md` "Building the model").
       Both D1 variants, actuators on the three driven joints, explicit torque caps, collisions off, a `tip` site, and
       the `Reach3` target. A test that it compiles and holds a pose. *Blocks S2, S3.*
+      Done Nov 17: starting gains, armature and caps in `constants.py`; the truncated arm holds within 0.4°, the full
+      arm's shoulder falls to its limit at its worst pose; MuJoCo Warp matches C MuJoCo.
 - [ ] S2 Actuator model: [3]'s reference model, a critically damped position servo (MuJoCo `position` actuator with
       `kp`, `kv` and `armature`), Kp and D picked per joint within the MKS speed and acceleration limits
       (`docs/methods.md` "The simulated joint"). This is the sim that every method is measured against. *Blocks S3,
