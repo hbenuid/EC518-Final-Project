@@ -1,0 +1,29 @@
+\section{Related Work}
+The standard way to cross the gap is domain randomization, which trains over
+randomized dynamics so that the real robot looks like one more
+sample~\cite{peng2018dr}. MuJoCo Playground~\cite{zakka2025playground}, which
+this project's simulation builds on, trains policies in minutes on one GPU and
+reports zero-shot transfer to quadrupeds, humanoids, hands and a Franka arm.
+The two methods this project replicates go further.
+
+ASAP~\cite{he2025asap} runs a pretrained policy on
+the real robot and records the rollouts. It then learns a delta action model
+that makes the simulator reproduce them and fine-tunes the policy in the
+corrected simulator. Between simulators, it reports lower tracking error than
+system identification and delta dynamics learning. On a real Unitree G1
+humanoid, a delta action model for the ankles alone, trained on 100 motion
+clips, lowered the tracking error of the domain-randomized policy it
+fine-tuned. ASAP needs motion capture to record the robot's base state, which
+its authors list as a limitation.
+
+Actuator Reality
+Shaping~\cite{yamamori2026shaping} argues that friction, stiction and backlash
+dominate high-gear-ratio joints and are hard to capture with simple models.
+Instead of correcting the simulator, it controls each real joint so that it
+responds like the simulator's reference model. On a servo with a 99:1
+cycloidal reducer, the same drive type as this arm's shoulder, it tracks the
+simulated reference more closely than the servo's factory controller and a
+tuned PD controller. On a seven-joint arm built from these servos, its policy
+transfers zero-shot and traces a figure-eight with the end effector more
+closely than with those controllers or with an ASAP baseline, which did little
+better than the factory controller.

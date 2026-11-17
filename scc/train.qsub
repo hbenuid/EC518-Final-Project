@@ -1,0 +1,29 @@
+#!/bin/bash -l
+# One PPO training run on an SCC GPU (docs/scc.md, docs/sim.md). Submit from the repo root on SCC; every argument
+# goes to simgap.sim.train, which hands off to Playground 1.0.1's RSL-RL trainer (its flags work unchanged):
+#   qsub scc/train.qsub --env=ArmReach3 --logdir=runs/reach3_dr_s0 --seed=0 --overrides='{"nworld": 4096}'
+# Output: logs/train.<jobid>.out, and the run in --logdir (checkpoints, metrics).
+#$ -P rlvn
+#$ -N simgap_ppo
+#$ -pe omp 8
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+#$ -l h_rt=04:00:00
+#$ -l mem_per_core=4G
+#$ -j y
+#$ -cwd
+#$ -o logs/train.$JOB_ID.out
+#$ -m ea
+
+# uv's cache, its Python builds and Warp's kernel cache stay out of the 10 GB home (docs/scc.md).
+# Never change CUDA_VISIBLE_DEVICES: the queue sets it to the job's GPU.
+STORE=/projectnb/rlvn/students/$USER
+export UV_CACHE_DIR=$STORE/.uv-cache
+export UV_PYTHON_INSTALL_DIR=$STORE/.uv-python
+
+echo "Job $JOB_ID on $(hostname) at $(date): simgap.sim.train $*"
+echo "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES   (set by the queue; never change it)"
+nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+uv run --frozen --extra sim --extra cuda python -u -m simgap.sim.train --device=cuda \
+  --wp_kernel_cache_dir="$STORE/.warp-cache" "$@"
+echo "Finished at $(date)"

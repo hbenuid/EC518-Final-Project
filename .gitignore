@@ -1,0 +1,30 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Recorded trials and training outputs (docs/data.md, docs/scc.md)
+data/
+runs/
+logs/
+
+# Report build output and LaTeX artifacts
+report/build/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+
+# Cited papers' full texts, for local reference only
+docs/papers/
+
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/

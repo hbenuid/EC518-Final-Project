@@ -1,0 +1,157 @@
+# Methods
+
+What this project implements of each method, how it departs from the papers, and why. The papers:
+- [1] Zakka et al., MuJoCo Playground, RSS 2025
+- [2] He et al., ASAP, RSS 2025, [arXiv 2502.01143](https://arxiv.org/abs/2502.01143), code at
+  [LeCAR-Lab/ASAP](https://github.com/LeCAR-Lab/ASAP)
+- [3] Yamamori et al., Actuator Reality Shaping, [arXiv 2607.02205](https://arxiv.org/abs/2607.02205), with a
+  [project page](https://syamamori.github.io/ActuatorRealityShaping.github.io/) and **no code released**
+- [4] Peng et al., dynamics randomization, ICRA 2018
+
+The notes below on [2] and [3] come from reading the full papers and ASAP's source at commit `df5320c`. Items marked
+*[ours]* are this project's choices, not the papers'.
+
+## The simulated joint (shared by every method)
+
+Every method is measured against one definition of "the simulated joint". It is [3]'s reference model (Eq. 1), a
+position servo:
+
+    I·θ̈ = Kp·(θ̄ − θ) − D·θ̇ + f_j
+
+Here θ̄ is the policy's position target and f_j the load from the links. In MuJoCo this is a `position` actuator
+(`kp` = Kp, `kv` = D), plus the joint's `armature` and the links' inertia. [3]'s servo used Kp = 30 N·m/rad,
+D = 3.46 and I = 0.1 kg·m², so ω_n ≈ 17 rad/s and ζ ≈ 1. **That is too soft for this arm.** Static droop is
+τ_gravity / Kp, about 10° at the shoulder (measured in the setup spike, `docs/sim.md`), and a closed-loop stepper
+holds position. *[ours]* Kp is chosen per joint from a droop budget (≤ 0.5°) and the bandwidth the real joint reaches
+in E0, and D for critical damping. The joint torque cap (`actfrcrange`) is set explicitly from the capacity estimate.
+
+The real driver does not behave this way. In position mode (0xF5) it runs a trapezoidal move to the target, and its own
+loop is stiff, so load barely changes the joint's response. That mismatch is part of the gap the methods have to close.
+It is not modelled into the nominal sim.
+
+The policy runs at **50 Hz**, as in [2]. [3] does not state its policy rate. Physics runs at 500 Hz.
+
+## M0: nominal
+
+The policy is trained in the nominal sim and deployed as-is. Each target is sent as a 0xF5 absolute move. The speed
+argument is set from the target change over one policy step, capped by the session's caps.
+
+## M1: domain randomization [4]
+
+Randomized per episode. These are the starting ranges, centred on the CAD and nominal-actuator values, and each is
+tuned by the S5 sim-to-sim check (`PLAN.md`):
+
+| parameter | range |
+|---|---|
+| link masses | ×[0.8, 1.2] |
+| link CoM | ±5 mm |
+| actuator `kp`, `kv` | ×[0.7, 1.3] |
+| joint `armature` | ×[0.5, 2.0] |
+| joint `damping` | [0, 0.5] N·m·s/rad |
+| joint `frictionloss` | [0, 0.3] N·m |
+| action delay | 0–2 policy steps (0–40 ms) |
+| target deadband (backlash proxy) | 0–0.5° |
+| observation noise on θ | σ = 0.05° |
+
+Backlash has no native MuJoCo model. The deadband on the target is a crude proxy, and it is noted as a limitation.
+Playground 1.0.1 expresses these as declarative randomization terms plus its control-delay processor
+(`docs/sim.md`). `mujoco.sysid`, fitted on E1 training trials, centres the ranges where the CAD values turn out to be
+off.
+
+## M2 / M3: ASAP delta action model [2]
+
+**What [2] does.**
+- The delta action model is a policy, Δa_t = π_Δ(s_t, a_t). The simulator steps with `a_real_t + Δa_t`, where
+  `a_real` is the action recorded on the robot.
+- Each episode resets to a recorded real state, replays the recorded actions, and rewards the sim for staying on the
+  recorded real trajectory, with an action-norm penalty. It is trained with **PPO**: actor-critic MLP [512, 256, 128],
+  ELU, lr 1e-3. Horizon about 1 s; their ablation found 1.0 s best closed-loop.
+- π_Δ is then frozen. The pretrained task policy is fine-tuned in `f_sim(s, a + π_Δ(s, a))` with its original reward,
+  then deployed **without** Δ.
+- On the real G1 only the 4 ankle DoFs were corrected, from **100 motion clips**. The paper says the full 23-DoF model
+  would need over 400.
+
+**What is implemented here.**
+- ASAP's code is PyTorch/IsaacGym humanoid infrastructure (HumanoidVerse). Its MuJoCo backend is referenced in config
+  but missing from the repo, and the script that turns real logs into its motion files was never released (issues #68,
+  #90, #104). Porting it would cost more than rewriting the small core. *[ours]* So the core is reimplemented in
+  Playground:
+  1. `DeltaAction` env: reset to a recorded real (θ, θ̇) at a random time, apply `a_real[t] + Δ`, and reward closeness
+     to the recorded θ, θ̇ over a 1 s horizon, minus an action-norm penalty. RSL-RL's PPO trains it, through
+     Playground 1.0.1's trainer, which is PyTorch like ASAP's own code.
+  2. A wrapper that adds a frozen Δ to a task env's actions. PPO resumes from the pretrained policy's parameters.
+- **M2 vs M3 is only the recorded state.** The same rollouts and the same actions are used, with
+  `θ_real = q_enc` for M2 and `θ_real = q_mocap` for M3 (`docs/experiments.md`). θ̇ is a filtered finite difference of
+  whichever angle is used. This is H3. [2] warns that Δ can correct only what the recorded state shows, which is exactly
+  the encoder version's limitation.
+- The state is (θ, θ̇) of the driven joints. The arm is fixed-base, so [2]'s motion-capture requirement for the base
+  state goes away. Motion capture is used here as ground truth for the joints instead.
+
+**Pitfalls in [2]'s code, to avoid.**
+- In open-loop training Δ is scaled by the action scale (0.25), but during fine-tuning it is added unscaled. Use one
+  scale in both.
+- The action-norm penalty differs between paper and code: the paper has `exp(−‖a‖) − 1` at −0.2, the code
+  `exp(‖a‖) − 1` at −0.1. Pick one and say which.
+
+**Fallback if PPO on Δ is unstable or the data too thin.** [3] reimplemented ASAP as a one-step fit,
+min E‖f_sim(s, π(s) + π_Δ(s)) − s′_real‖² with H = 1 ([3] Eq. 8, App. H). It reports that ASAP's residual "output
+larger actions… destabilizing training" and did little better than the factory controller on its real arm. *[ours]*
+With position actuators the one-step problem is small enough to solve without gradients through the simulator:
+1. For each recorded step, a 1-D search per joint (CPU MuJoCo, `mj_step` from the recorded state) finds the Δ that
+   puts the sim's next θ on the real one.
+2. A small MLP regresses those labels on (s, a).
+
+If used, report it as the variant.
+
+**Data budget.** [2] used 100 clips for 4 DoF. *[ours]* Aim for about 50 training trials of 10–20 s per joint for the
+single-joint models. The reach models use the reach training rollouts plus the E1 trials.
+
+## M4: actuator reality shaping [3]
+
+**What [3] does.**
+- A two-degree-of-freedom controller per joint: `u = (F/P̂)·r + K·e`, with `e = F·r − y` (Eq. 4). F is the
+  **reference model**, the sim joint's response above. P̂ is a nominal model of the real actuator. K is a PID.
+- It runs as a cascade at 500 Hz in the driver:
+  - an outer position loop (F1 = Kp/(I s² + D s + Kp), P̂1 = F2/s), which outputs a velocity goal
+  - an inner velocity loop (F2 = α/(s+α), P̂2 = 1/(J s + d)), which outputs **motor current**
+  - a disturbance observer that subtracts the estimated load torque
+- Per joint, only the torque constant, J and d are identified, by a coarse fit. Nothing is learned.
+- Single-joint test: a goal sinusoid of **20° amplitude and 2.5 s period, for 20 s, 5 runs**. The tracking target is
+  the reference model's output F·r, not the goal itself. The metrics are mean ± std of |Δθ| and |Δθ̇| against that
+  target. [3] has **no step experiment**; the steps in `docs/experiments.md` are this project's.
+- [3]'s results on a 99:1 cycloidal servo:
+
+  | controller | \|Δθ\| (rad) | \|Δθ̇\| (rad/s) |
+  |---|---|---|
+  | factory cascade | 4.9e-2 | 3.6 |
+  | PD | 3.3e-2 | 0.17 |
+  | 2-DoF | 2.6e-3 | 1.3e-2 |
+  | 2-DoF + disturbance observer | 1.8e-3 | 3.2e-2 |
+
+**The obstacle here.** The MKS SERVO42D accepts no current or torque setpoint. Its commands are:
+- 0xF5 absolute move (target and speed can be updated mid-move on firmware ≥ V1.0.5)
+- 0xF6 speed mode (signed RPM; acc = 0 means no ramp)
+- 0x83 working current, which is a limit, not a setpoint
+
+**Adaptation** *[ours]*:
+- **(a) Primary.** The host runs [3]'s outer loop and uses 0xF6 speed mode as the inner loop:
+  `ω_cmd = θ̇_ref + θ̈_ref/α + PID(θ_ref − θ)`, where `θ_ref = F1·r` is integrated on the host. α, the speed loop's
+  bandwidth, is **identified** from 0xF6 step responses rather than designed. Use acc = 0 or high, so the driver's
+  ramp is not an extra unmodelled filter. θ comes from the 0x31 encoder, and θ̇ from differencing it: an open
+  firmware issue (#42) says the 0x32 speed read updates only about once a second. Another open issue (#33) reports
+  that speed mode builds up "position debt" under load. Check for it in the E0 step responses, because it would show
+  up as drift in (a).
+- **(b) Fallback.** Feedforward only: stream `θ_ref(t)` as 0xF5 targets and leave the feedback to the driver's own
+  loop. Use this if the CAN loop rate measured in E0 is too low for (a).
+
+**What is lost, and reported as limitations:**
+- the disturbance observer and torque-level shaping, which in [3]'s reaching task cut error by about another half
+- the identification as [3] does it, since nothing can be fitted without current commands
+- the 500 Hz loop rate. A rough budget for 3 motors with auto-reported state is a few hundred Hz at best, so measure it
+  in E0
+- [3]'s argument that a high reduction makes each joint independent with a constant inertia, which was made at 99:1
+  and 502:1. It is weaker at 6:1, 21:1 and 22.5:1.
+
+**A predicted interaction with H1.** Shaping fed by the **encoders** can make the motor side follow the reference model,
+but it cannot see backlash or belt stretch after the encoder. If H1 holds, encoder-fed shaping will close the
+`e_motor` part of the gap and leave `e_drive`. That is a finding to report, not a failure.
