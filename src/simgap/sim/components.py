@@ -4,7 +4,8 @@
   batched torch twin of `actuator.Ramp` plus `actuator.servo_ctrl`, with M1's backlash deadband.
 - `ReferenceDevice`: the smooth reference one joint follows in `ArmJointTrack`, read off the sim clock. It also sets
   each episode's start pose.
-- `ReachResetter`: start poses and targets for `ArmReach3`, drawn from a bank of poses the arm can hold.
+- `ReachResetter`: start poses and targets for `ArmReach3` and `ArmReachPose`, drawn from a bank of poses the arm can
+  hold. For `ArmReachPose` the targets carry an orientation too.
 
 The controlled joints are parameters everywhere, never a fixed three, so the tasks switch to an all-joints scene by
 passing its variant.
@@ -46,22 +47,27 @@ class RampCommands(reaf_torch.SubstepCommandsProcessor):
         joints: Sequence[str],
         kp: Sequence[float],
         kd: Sequence[float],
-        speed: float,
-        accel: float,
+        speed: float | Sequence[float],
+        accel: float | Sequence[float],
         deadband: tuple[float, float] | None = None,
         nworld: int = 1,
         xpu_device: str = "cuda:0",
         simulation_timestep: float | None = None,
     ):
+        """speed and accel: one cap for every joint, or one per joint (`actuator.session_caps(joints=...)`)."""
         if simulation_timestep is None:
             raise ValueError("RampCommands needs the simulation timestep (the builder injects it)")
         self._name = name
         self._key = key
         self._joints = list(joints)
-        self._speed, self._accel, self._dt = float(speed), float(accel), float(simulation_timestep)
-        self._deadband_range = deadband
         dev = torch.device(xpu_device)
         n = len(self._joints)
+
+        def per_joint(cap) -> torch.Tensor:
+            return torch.as_tensor(np.broadcast_to(np.asarray(cap, np.float32), (n,)).copy(), device=dev)
+
+        self._speed, self._accel, self._dt = per_joint(speed), per_joint(accel), float(simulation_timestep)
+        self._deadband_range = deadband
         self._feedforward = torch.tensor([d / p for p, d in zip(kp, kd, strict=True)], device=dev)
         self._pos = torch.zeros(nworld, n, device=dev)
         self._vel = torch.zeros(nworld, n, device=dev)
@@ -253,6 +259,7 @@ class ReachResetter(reaf_torch.EnvironmentReset):
 
     Both banks hold only poses the arm can hold (`actuator.holdable`), so every target is reachable without leaving
     that region. The target moves to a new draw every `resample` seconds (uniform in the range) within an episode.
+    With `quats` (w, x, y, z), one per tip, the target also takes that tip's orientation, from the same draw.
     """
 
     def __init__(
@@ -262,18 +269,23 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         actuators: Sequence[str],
         poses: Sequence[Sequence[float]],
         tips: Sequence[Sequence[float]],
+        quats: Sequence[Sequence[float]] | None = None,
         target: str = "target",
-        resample: tuple[float, float] = (2.0, 4.0),
+        resample: Sequence[float] = (2.0, 4.0),
     ):
         self._joints, self._actuators = list(joints), list(actuators)
         self._poses_np, self._tips_np = np.asarray(poses, np.float32), np.asarray(tips, np.float32)
-        self._target, self._resample = target, resample
+        self._quats_np = None if quats is None else np.asarray(quats, np.float32)
+        if self._quats_np is not None and self._quats_np.shape != (len(self._tips_np), 4):
+            raise ValueError(f"quats must be one (w, x, y, z) per tip, not {self._quats_np.shape}")
+        self._target, self._resample = target, tuple(resample)
 
     def on_startup(self) -> None:
         dev = torch.device(self._env.xpu_device)
         model = self._env.device_layer.sim.mj_model
         self._poses = torch.as_tensor(self._poses_np, device=dev)
         self._tips = torch.as_tensor(self._tips_np, device=dev)
+        self._quats = None if self._quats_np is None else torch.as_tensor(self._quats_np, device=dev)
         self._qpos = torch.tensor([int(model.joint(j).qposadr[0]) for j in self._joints], device=dev)
         self._dof = torch.tensor([int(model.joint(j).dofadr[0]) for j in self._joints], device=dev)
         self._ctrl = torch.tensor([model.actuator(a).id for a in self._actuators], device=dev)
@@ -285,8 +297,13 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         lo, hi = self._resample
         return lo + (hi - lo) * torch.rand(n, device=dev)
 
-    def _draw_tips(self, n: int) -> torch.Tensor:
-        return self._tips[torch.randint(len(self._tips), (n,), device=self._tips.device)]
+    def _move_target(self, mask: torch.Tensor) -> None:
+        """A new draw from the bank for the worlds in `mask`: the tip position, and its orientation if banked."""
+        target = self._env.device_layer.get_device(self._target)
+        i = torch.randint(len(self._tips), (self._env.nworld,), device=self._tips.device)
+        target.set_pos(mask, self._tips[i])
+        if self._quats is not None:
+            target.set_quat(mask, self._quats[i])
 
     def on_reset(self, config, env_mask: torch.Tensor) -> None:
         sim = self._env.device_layer.sim
@@ -296,7 +313,7 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         sim.data.qpos[:, self._qpos] = torch.where(m, q, sim.data.qpos[:, self._qpos])
         sim.data.qvel[:, self._dof] = torch.where(m, 0.0, sim.data.qvel[:, self._dof])
         sim.data.ctrl[:, self._ctrl] = torch.where(m, q, sim.data.ctrl[:, self._ctrl])
-        self._env.device_layer.get_device(self._target).set_pos(env_mask, self._draw_tips(n))
+        self._move_target(env_mask)
         self._since = torch.where(env_mask, 0.0, self._since)
         self._next = torch.where(env_mask, self._draw_times(n, self._since.device), self._next)
 
@@ -306,6 +323,6 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         n = self._env.nworld
         self._since = self._since + self._env.device_layer.control_timestep
         due = self._since >= self._next
-        self._env.device_layer.get_device(self._target).set_pos(due, self._draw_tips(n))
+        self._move_target(due)
         self._since = torch.where(due, 0.0, self._since)
         self._next = torch.where(due, self._draw_times(n, self._since.device), self._next)

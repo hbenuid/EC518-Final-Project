@@ -229,13 +229,15 @@ Built in S3 (`src/simgap/sim/tasks.py`, `components.py`, `train.py`):
 |---|---|---|
 | `ArmJointTrack-<joint>`, `…-DR` | One joint follows a reference; the others hold `HOLD_POSE`. Used for every single-joint method comparison. | desktop CPU |
 | `ArmReach3`, `ArmReach3-DR` | The tip goes to a target that a holdable pose reaches. | SCC (desktop: smoke runs) |
+| `ArmReachPose`, `ArmReachPose-DR` | The tip goes to a target position **and orientation**, on the `all` arm: six joints driven, the gripper held. Sim only (PLAN.md S7). | SCC (desktop: smoke runs) |
 | `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions. Not built yet. | desktop or SCC |
 
-`<joint>` is each controlled joint of the default variant: `base_yaw`, `shoulder_pitch`, `elbow_pitch`. The tasks
-take the controlled joints from the scene's actuators, never a fixed three, so a variant with more driven joints
-switches over with `--env_overrides='{"variant": "<name>"}'`.
+`<joint>` is each controlled joint of the default variant: `base_yaw`, `shoulder_pitch`, `elbow_pitch`. The tracking
+and 3-DOF reach tasks take the controlled joints from the scene's actuators, never a fixed three, so a variant with
+more driven joints switches over with `--env_overrides='{"variant": "<name>"}'`. `ArmReachPose` always builds on
+`all` and drives `tasks.POSE_JOINTS`.
 
-**Shared by both.**
+**Shared by all of them.**
 - The scene: a floor at z = 0 (the table top), with `scene.arm(variant)` attached under `arm/`. 2 ms physics,
   `implicitfast`, 50 Hz policy, 10 s episodes.
 - Actions are **absolute joint targets**: a policy output in [−1, 1] maps onto each joint's allowed range. Task-level
@@ -243,7 +245,8 @@ switches over with `--env_overrides='{"variant": "<name>"}'`.
   straight over to the real arm's 0xF5.
 - Every target goes through `components.RampCommands`, a device-layer processor that runs every physics substep. It
   is the batched torch twin of `actuator.Ramp` plus `servo_ctrl`, and a test checks it against them. Each world's ramp
-  restarts from its measured angles after a reset.
+  restarts from its measured angles after a reset. Each joint ramps under its own caps, `session_caps(joints=…)`:
+  the same for the DRIVEN joints, while wrist_roll's acceleration cap is 235.3 °/s².
 - Observations go to one group, `policy`, which both actor and critic read. PPO: ELU MLPs with observation
   normalisation, initial action std 0.3.
 
@@ -305,17 +308,102 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
     every 2–4 s, so it includes tips still on their way to a new target. It plateaued by iteration ~100, while
     reach_fine kept rising.
   - reach_fine is a time average over the whole episode, transits included.
-  - Neither number is the settled error. That needs a deterministic evaluation with the error read before each
-    target move (A1).
 
-**Switching to the all-joints variant** (S6 in PLAN.md) needs these changes before `variant="all"` is trusted:
+  **Settled error** (`simgap.sim.evaluate`, Nov 17, under pin `8092565`): the median tip distance after a 5 s hold,
+  over 512 readings per policy, at the seed-0–2 checkpoints `model_1499.pt`.
+
+  | policy | in the nominal sim: median (p90) | in randomized sims (`ArmReach3-DR`): median (p90) |
+  |---|---|---|
+  | nominal | 5.9–6.3 mm (12.8–14.1) | 9.2–9.5 mm (18.3–22.0) |
+  | DR | 5.8–6.4 mm (12.4–17.0) | 6.9–7.9 mm (15.2–19.0) |
+
+  - Every policy settles within about 6 mm in the nominal sim. The 12.5 cm above was transit.
+  - DR costs nothing in the nominal sim. In randomized sims it holds up better: 7–8 mm against 9–10 mm.
+  - That is the first sim-to-sim check (S5) that M1 does what it is for.
+
+**`ArmReachPose`** (S7 in PLAN.md, Nov 17). The 3-DOF reach plus an orientation, so that the wrist has a job.
+- The arm: the `all` variant. The policy drives `POSE_JOINTS`, the three DRIVEN joints and the wrist's three. The
+  gripper's motor holds the jaws at 0, half open: there is nothing to grasp, and the sim has no contacts.
+- Why full orientation, not only a pointing direction: the tip site sits on wrist_roll's axis, 12.4 cm out, and its
+  z axis is that axis, pointing out of the gripper. wrist_roll therefore moves neither the tip nor its pointing
+  direction, only the roll about it. With a pointing target alone, wrist_roll would be redundant. With full
+  orientation, six joints meet a six-number target.
+- Targets and start poses come from `tasks.pose_bank`: 4096 random poses of the six joints that `actuator.holdable`
+  accepts (base_yaw within ±1.6 rad, the wrist anywhere in its range), with the tip's position and orientation in
+  each. Every target is reachable. Two random targets differ by a median of 125° in orientation.
+- The target moves every 4–7 s (`POSE_RESAMPLE`), position and orientation together. That is longer than ArmReach3's
+  2–4 s because the wrist's rolls span 332°. At the session caps, a move between two bank poses takes a median
+  2.9 s, 47 % take over 3 s and 19 % over 4 s. For ArmReach3 it is 1.8 s, and 3 % take over 3 s.
+- In the viewer the target carries a long orange bar back along −z, where the gripper should lie, and a short blue
+  one along +x for the roll.
+- Observation (36): θ and θ̇ for all six joints, tip-to-target, the target, the target's orientation, the rotation
+  still to go (R_target R_tipᵀ), the last action. Orientations are given as two frame axes (6 numbers each), which
+  is continuous, unlike Euler angles or a rotation vector near 180°.
+- Reward: ArmReach3's penalties, plus position and orientation terms. They come in one of three designs
+  (`tasks.POSE_REWARDS`, chosen with `--env_overrides='{"reward": "<name>"}'`). θ is the angle of the rotation between
+  tip and target, and d the distance. Both are scored on one scale, 1 rad = 10 cm (`POSE_SCALE`), about what turning
+  the wrist does to the tip 12 cm out.
+  - `v2`, as v2 trained:
+    - closeness exp(−θ²/σ²) at σ = 57°, 17° and 5.7°, and exp(−d²/σ²) at 10 cm and 2 cm
+    - minus 0.5 per rad of θ
+  - `symmetric`:
+    - three kernels each: 57°, 17° and 5.7° (`ORIENT_SIGMA`), and 10, 3 and 1 cm (`REACH_SIGMA`)
+    - minus 0.5 per rad of θ and 5 per m of d
+  - `joint`:
+    - one coarse kernel each (57°, 10 cm) and both linear terms
+    - two terms that score position and orientation together, as a product: (3 cm, 17°) and (1 cm, 5.7°), weight 2
+      each, so that neither half pays alone
+  - The default is `symmetric`, the v3 sweep's winner (below).
+  - Metrics: final distance, final angle, and the hold-margin penalty.
+- Runner: ArmReach3's, run for 3000 iterations (295M env steps) and saved every 250. On SCC that takes 20 min on an
+  L40S or H200, and about 40 min on an A40.
+- DR: as ArmReach3's, with the wrist's damping and friction scaled to its caps ("Domain randomization" below).
+- **v1 (Nov 17, `runs/pose_s<seed>` on SCC) failed on orientation.** It had 2–4 s holds, σ = 57° and 8.6° only, and
+  no linear term.
+  - Seed 0 settled a median 11.6 mm from its targets, but 31° off in orientation (p90 70°). Holding targets 10 s
+    instead of 5 changed nothing (33°).
+  - Over training, the fine orientation reward fell from 0.07 to 0.01 while the fine position reward rose from 0.01
+    to 0.26. The policy gave orientation up and spent the wrist on position.
+  - Two causes. Targets often moved before the wrist could get there. And between 15° and 40° neither kernel had any
+    gradient, so the policy gained nothing by turning the gripper the last 30°. v2 is the design above.
+- **v2 (Nov 17–18, `runs/pose2[_dr]_s<seed>`, the design above) failed the other way.** Orientation trains: the fine
+  term rose from 0.35 to 0.48. Position never does: reach_fine stays at 0.01, against v1's 0.26. Settled error,
+  seeds 0 and 1, nominal: 98–120 mm from the target (p90 33–39 cm), and 1.9–2.2° off in orientation (p90 4–5°).
+  - Near a target pose, turning the gripper 10° costs about 1.2 in orientation reward, while moving the tip 1 cm
+    closer gains about 0.06.
+  - So once the gripper points right, every move that would fix the position is punished. Orientation has three
+    kernels and a linear term, and position has two kernels and no linear term.
+  - v1 and v2 are the two ends of one trade-off. Neither is a usable pose reach.
+- **v3 (Nov 18): one scale for both halves.** The sweep, nominal seed 0, settled error (median, p90):
+
+  | design | position | orientation |
+  |---|---|---|
+  | `symmetric`, from scratch (`runs/pose3_sym_s0`) | 12.4 mm (32.5) | 6.4° (20.1) |
+  | `joint`, from scratch (`runs/pose3_joint_s0`) | 13.1 mm (41.5) | 8.5° (24.2) |
+  | `symmetric`, fine-tuning v1's policy 1500 iterations (`runs/pose3_ft_s0`) | 14.7 mm (38.8) | 8.0° (23.4) |
+
+  `symmetric` became the default, and trained three seeds each, nominal and DR (`runs/pose3_sym[_dr]_s<seed>`).
+  Settled error at `model_2999.pt`, median over seeds 0–2:
+
+  | policy | in the nominal sim | in randomized sims (`ArmReachPose-DR`) |
+  |---|---|---|
+  | nominal | 11.6–12.4 mm, 6.4–7.2° | 17.0–19.9 mm, 9.2–9.9° |
+  | DR | 12.5–13.8 mm, 7.1–8.5° | 14.4–15.2 mm, 7.7–9.2° |
+
+  - The pose reach settles about 2× farther from its targets than ArmReach3 (12 mm against 6), with the
+    orientation within 6–9°. The p90 is 3–4 cm and 20–30°: some targets are still reached poorly.
+  - DR shows ArmReach3's pattern. It costs about 1 mm and 1° in the nominal sim, and in randomized sims it holds 14–15 mm
+    where nominal drifts to 17–20 mm.
+
+**Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:
+`RampCommands` takes per-joint caps, and `_randomization` scales damping and friction to each wrist joint's cap. Still
+to do before `variant="all"` is trusted for the tracking and 3-DOF reach tasks:
 - `tasks.track_range` and `tasks.reach_bank` pass `joints=controlled_joints(variant)` to `holdable`, and the bank
   probably `free=C.WRIST` too.
-- `ReferenceDevice` and `ReachResetter` write `jaw_b = −jaw_a` (`C.MIMIC`) wherever they set qpos.
-- `RampCommands` takes per-joint caps from `session_caps(joints=…)`, because the jaw is prismatic (m/s).
-- `_randomization` scales damping and friction to each wrist joint's cap. The absolute ranges would stall
-  wrist_roll, whose cap is 0.29 N·m (`docs/methods.md`).
+- `ReferenceDevice` and `ReachResetter` write `jaw_b = −jaw_a` (`C.MIMIC`) wherever they set qpos, if they drive the
+  jaw. `ArmReachPose` leaves both jaws at 0.
 - `HOLD_POSE` gains wrist entries. Today they default to 0.
+- The jaw's ramp caps are in m/s, which `session_caps(joints=…)` already returns, once a task drives the jaw.
 
 **Training.** `python -m simgap.sim.train --env=<id> --device=cpu|cuda --logdir=runs/<run>/` registers our tasks,
 then hands off to Playground's `mujoco_playground.rl.rsl_rl.train.main`, so its flags work unchanged: `--seed`,
@@ -328,12 +416,35 @@ interface. Its native window (`--gfx=`) crashes inside MuJoCo Studio's renderer 
 panel switches checkpoints live. In `ArmJointTrack`, a translucent green sphere (the ghost) shows where the tip would
 be with the joint on its reference, set every step by `ReferenceDevice`. It touches nothing.
 
+**Evaluating a reach policy.** `python -m simgap.sim.evaluate --env=<id> runs/<run>/model_<n>.pt [...]` gives the
+settled error, which the trainer's metrics don't:
+- Each target is held 5 s (`--hold`), longer than any move takes at the session caps.
+- The error is read 3 control steps before each target moves, with the policy's mean action, in 256 worlds over one
+  10 s episode: 512 readings.
+- It reports the median, mean and p90 of the tip's distance to the target, and for `ArmReachPose` of the angle
+  between their orientations.
+- A `-DR` id runs in randomized worlds. It takes about 20 s per checkpoint on the desktop CPU.
+- `ArmReachPose` holds each target 10 s by default (one per episode): its slowest moves take over 4 s.
+
+**Filming a policy.** `MUJOCO_GL=egl python -m simgap.sim.video --env=<id> runs/<run>/model_<n>.pt --out <file>.mp4
+[--gif] [--still T]`:
+- It runs the task in one world with the policy's mean action, each target held `--hold` s (4 by default), for
+  `--seconds` (16).
+- It renders every control step offscreen in a scene dressed for slides: two-tone links, a gradient sky, a quiet floor,
+  and the target's orientation bars.
+- The output is H.264 MP4 at 50 fps, which Google Slides, PowerPoint and browsers play, plus an optional looping GIF.
+  1920 × 1080 with `--width`/`--height`.
+- It needs EGL (any GPU with Mesa or NVIDIA drivers) and no display. The native viewer (`--gfx=`) crashes on the
+  desktop, but this works there.
+
 ## Domain randomization
 
 The `-DR` tasks apply M1 (`docs/methods.md`), redrawn per world every episode:
 - **Model terms**, through reaf's `DomainRandomizationResetter` with `trigger="reset"`. Link masses ×[0.8, 1.2] and
-  CoM ±5 mm, actuator Kp and Kd ×[0.7, 1.3], armature ×[0.5, 2], joint damping [0, 0.5] N·m·s/rad, and friction loss
-  [0, 0.3] N·m, all over bodies, actuators and DoFs named `arm/…`.
+  CoM ±5 mm, actuator Kp and Kd ×[0.7, 1.3], and armature ×[0.5, 2], over bodies, actuators and DoFs named `arm/…`.
+  Joint damping [0, 0.5] N·m·s/rad and friction loss [0, 0.3] N·m on the controlled DRIVEN joints. On a controlled
+  wrist joint, both ranges are scaled by its cap over base_yaw's: ×0.51 for forearm_roll and wrist_pitch, ×0.09 for
+  wrist_roll (`docs/methods.md`). The jaws get none until E0 on the gripper.
 - **Command delay** of 0–40 ms: reaf's `StochasticSubstepCommands`, ahead of the ramp in the device layer.
 - **Backlash play** of 0–0.5°: `RampCommands`' `deadband`. The target the ramp follows moves only once the command has
   pushed through the play.

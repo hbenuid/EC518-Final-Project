@@ -180,6 +180,138 @@ def test_reach_env_starts_holdable_with_a_bank_target(dr):
         assert masses.ndim == 2 and not torch.allclose(masses[0], masses[1])
 
 
+def test_torch_ramp_takes_per_joint_caps():
+    """The pose reach's six joints have their own caps (wrist_roll's acceleration): the batched ramp follows
+    actuator.Ramp with the same per-joint caps."""
+    caps = actuator.session_caps(joints=tasks.POSE_JOINTS)
+    assert len(set(caps.accel.tolist())) == 2  # wrist_roll's differs
+    rng = np.random.default_rng(1)
+    goals = np.repeat(rng.uniform(-1.0, 1.0, size=(30, 6)), 25, axis=0)
+    ref = actuator.Ramp(np.zeros(6), caps)
+    pos = vel = torch.zeros(6, dtype=torch.float64)
+    speed, accel = torch.as_tensor(caps.speed), torch.as_tensor(caps.accel)
+    for goal in goals:
+        expected, _ = ref.step(goal, C.TIMESTEP)
+        pos, vel = ramp_step(pos, vel, torch.as_tensor(goal), speed, accel, C.TIMESTEP)
+        assert pos.numpy() == pytest.approx(expected, abs=1e-9)
+
+
+def _quat(axis, angle):
+    q = np.empty(4)
+    axis = np.asarray(axis, float)
+    mujoco.mju_axisAngle2Quat(q, axis / np.linalg.norm(axis), angle)
+    return q
+
+
+def test_angle_between_frames():
+    """Quaternion against xmat, as the env compares the target with the tip: the rotation's angle, also near 0 and pi."""
+    angles = [0.0, 1e-4, 0.3, 2.0, math.pi - 1e-3]
+    axes = [[0, 0, 1], [1, 0, 0], [1, 1, 0], [0.3, -0.5, 0.8], [0, 1, 0]]
+    base = _quat([0.2, 0.9, -0.4], 1.1)
+    quats, mats = [], []
+    for axis, angle in zip(axes, angles, strict=True):
+        q = np.empty(4)
+        mujoco.mju_mulQuat(q, base, _quat(axis, angle))
+        mat = np.empty(9)
+        mujoco.mju_quat2Mat(mat, base)
+        quats.append(q)
+        mats.append(mat)
+    f = {"q": torch.tensor(np.array(quats)), "m": torch.tensor(np.array(mats))}
+    assert tasks._angle_between(f, a="q", b="m").numpy() == pytest.approx(angles, abs=1e-6)
+    same = {"q": f["q"], "r": f["q"].clone()}
+    assert tasks._rot_error6d(same, a="q", b="r").numpy() == pytest.approx(np.tile([1, 0, 0, 0, 1, 0], (5, 1)), abs=1e-6)
+
+
+def _pose_reward(design, distance, angle):
+    """A design's position and orientation reward per step, for a tip `distance` m and `angle` rad off its target."""
+    terms = tasks._pose_rewards(design, target="target", tip="tip", target_rot="target_rot", tip_rot="tip_rot")
+    f = {"target": [[0.0, 0.0, 0.0]], "tip": [[distance, 0.0, 0.0]], "target_rot": [[1.0, 0.0, 0.0, 0.0]],
+         "tip_rot": [_quat([0, 0, 1], angle).tolist()]}
+    f = {k: torch.tensor(v, dtype=torch.float64) for k, v in f.items()}
+    return sum(float(t.weight * t.func(f, **t.params)[0]) for t in terms.values())
+
+
+@pytest.mark.parametrize("design", tasks.POSE_REWARDS)
+def test_pose_rewards_best_total(design):
+    """On target, every closeness term pays its weight and the linear terms nothing: 6, or 5 for v2 as trained."""
+    assert _pose_reward(design, 0.0, 0.0) == pytest.approx(5.0 if design == "v2" else 6.0)
+
+
+def test_joint_pose_reward_pays_neither_half_alone():
+    """The failure each earlier design fell into: orientation right with the tip 10 cm off (v2), or the tip on target
+    30 deg off (v1). 'joint' pays both less than v2's reward pays its own failure."""
+    for distance, angle in ((0.10, math.radians(2)), (0.01, math.radians(30))):
+        assert _pose_reward("joint", distance, angle) < _pose_reward("v2", distance, angle)
+        assert _pose_reward("joint", distance, angle) < 0.5 * _pose_reward("joint", 0.0, 0.0)
+
+
+def test_pose_bank_holds_holdable_poses_with_their_orientations():
+    poses, tips, quats = tasks.pose_bank()
+    assert poses.shape == (4096, 6) and tips.shape == (4096, 3) and quats.shape == (4096, 4)
+    m = scene.arm("all").compile()
+    d = mujoco.MjData(m)
+    for q, tip, quat in zip(poses[:50], tips[:50], quats[:50], strict=True):
+        assert actuator.holdable(m, q, data=d, joints=tasks.POSE_JOINTS)
+        site = d.site(scene.TIP_SITE)
+        assert site.xpos == pytest.approx(tip)
+        expected = np.empty(4)
+        mujoco.mju_mat2Quat(expected, site.xmat)
+        assert abs(np.dot(expected, quat)) == pytest.approx(1.0, abs=1e-9)  # q and -q are the same orientation
+    assert tips[:, 2].min() >= C.TABLE_CLEARANCE
+    assert np.abs(poses[:, 0]).max() <= tasks.BASE_YAW_SPAN
+
+
+@pytest.mark.parametrize("dr", [False, True])
+def test_pose_env_starts_holdable_with_a_bank_target_and_holds_the_gripper(dr):
+    env = build(tasks.pose_env(dr=dr))
+    obs = env.reset().observation["policy"]
+    assert obs.shape == (NWORLD, 6 + 6 + 3 + 3 + 6 + 6 + 6)
+    sim = env.device_layer.sim
+    mocap = sim.mj_model.body("target").mocapid[0]
+    _, tips, quats = tasks.pose_bank()
+    for pos, quat in zip(sim.data.mocap_pos[:, mocap].numpy(), sim.data.mocap_quat[:, mocap].numpy(), strict=True):
+        i = int(np.abs(tips - pos).sum(1).argmin())  # the bank entry the target came from: its orientation too
+        assert np.abs(tips[i] - pos).sum() < 1e-5 and abs(np.dot(quats[i], quat)) == pytest.approx(1.0, abs=1e-5)
+    for _ in range(25):
+        ts = env.step({"actions": torch.zeros(NWORLD, 6)})
+    assert torch.isfinite(ts.observation["policy"]).all()
+    for jaw in ("jaw_a", "jaw_b"):
+        adr = sim.mj_model.joint(f"{C.ATTACHMENT_PREFIX}{jaw}").qposadr[0]
+        assert sim.data.qpos[:, adr].abs().max() < 1e-3  # held at 0, half open
+    if dr:  # the wrist's damping is scaled to its cap: wrist_roll's 0.29 N*m
+        dof = sim.mj_model.joint(f"{C.ATTACHMENT_PREFIX}wrist_roll").dofadr[0]
+        k = C.TORQUE_CAP["wrist_roll"] / C.TORQUE_CAP["base_yaw"]
+        assert sim.model.dof_damping[:, dof].max() <= tasks.DAMPING_RANGE[1] * k + 1e-6
+        assert sim.model.dof_frictionloss[:, dof].max() <= tasks.FRICTION_RANGE[1] * k + 1e-6
+
+
+def test_evaluate_reads_settled_errors(tmp_path):
+    """An untrained policy, saved and read back: one reading per world and hold, the angle for the pose reach."""
+    from simgap.sim import evaluate
+
+    _, ppo = evaluate.runner("ArmReachPose", nworld=2)
+    path = tmp_path / "model_0.pt"
+    ppo.save(str(path))
+    settled = evaluate.evaluate("ArmReachPose", path, nworld=2, hold=5.0)
+    assert settled.distance.shape == (4,) and settled.angle.shape == (4,)
+    assert np.isfinite(settled.distance).all() and (settled.angle >= 0).all() and (settled.angle <= 180).all()
+
+
+@pytest.mark.parametrize("variant, oriented", [("full", False), ("all", True)])
+def test_video_scene_matches_the_task_scene_by_name(variant, oriented):
+    """simgap.sim.video copies joints and the target by name into its own scene: every joint it has must exist in the
+    task's scene too, and the pose reach's target carries its orientation bars. Built only, never rendered."""
+    from simgap.sim import video
+
+    look = video.look_scene(variant, oriented, 320, 180)
+    env = build(tasks.pose_env() if oriented else tasks.reach_env(variant=variant), nworld=1)
+    task = env.device_layer.sim.mj_model
+    for i in range(look.njnt):
+        task.joint(look.joint(i).name)  # raises if missing
+    assert (mujoco.mj_name2id(look, mujoco.mjtObj.mjOBJ_GEOM, "target_approach") >= 0) == oriented
+    assert look.vis.global_.offwidth == 320
+
+
 def test_tasks_register_with_playground():
     from mujoco_playground._src.rl import env_registry
 
