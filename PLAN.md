@@ -111,7 +111,16 @@ lists what it blocks.
       smoke-ran. Found: streamed 0xF5 targets make the modelled driver lag (it stops on every target), so policies
       lead their targets, and E0 step 4b checks the real driver. Switching the envs to the all-joints variant is
       S6.
-- [ ] S4 SCC environment (`docs/scc.md`), and `ArmReach3` trained there, nominal and DR. **Milestone 1.**
+- [x] S4 SCC environment (`docs/scc.md`), and `ArmReach3` trained there, nominal and DR. **Milestone 1.**
+      Done Nov 17:
+      - SCC has uv 0.13.6, the code in `/projectnb/rlvn/students/bhsu25/EC518-Final-Project`, and a venv
+        (`--extra sim --extra cuda`, torch 2.13.0+cu130) that syncs in 42 s.
+      - Three seeds each of `ArmReach3` and `-DR`, 1500 iterations, all converged by iteration 750–1000 (`docs/sim.md`).
+        reach_fine per step is 0.36–0.37 nominal and 0.32–0.34 DR. The last-step distance is 12.5–13.4 cm, but it
+        includes targets still in transit.
+      - Cost: 7–16 min per run, at 180–400k env steps/s depending on the GPU and DR.
+      - Still to do: a deterministic evaluation of the settled tip error (A1). The policies are on the `full` variant
+        and get retrained in S5/S6.
 - [ ] R1 `simgap.robot`: a CAN bus layer ported from robotic-arm's `motor_driver.py`. *Blocks R2, R3.*
       - The joint map, `reduction`, the safe box, `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
       - Batched requests (send all, then collect), and 0x01 auto-report if the firmware has it.

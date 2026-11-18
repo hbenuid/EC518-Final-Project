@@ -23,7 +23,7 @@ export UV_PYTHON_INSTALL_DIR=$STORE/.uv-python
 
 echo "Job $JOB_ID on $(hostname) at $(date): simgap.sim.train $*"
 echo "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES   (set by the queue; never change it)"
-nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=name,driver_version --format=csv,noheader  # this job's GPU only
 uv run --frozen --extra sim --extra cuda python -u -m simgap.sim.train --device=cuda \
   --wp_kernel_cache_dir="$STORE/.warp-cache" "$@"
 echo "Finished at $(date)"
