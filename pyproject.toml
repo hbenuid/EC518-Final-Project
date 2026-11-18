@@ -21,6 +21,7 @@ robot = [
     "python-can>=4.6.1",
     "pyserial>=3.5",
     "natnet>=0.3.0",
+    "robotic-arm",
 ]
 
 [dependency-groups]
@@ -41,6 +42,7 @@ torchvision = [
     { index = "pytorch-cpu", extra = "cpu" },
     { index = "pytorch-cu130", extra = "cuda" },
 ]
+robotic-arm = { path = "third_party/robotic-arm/software/control", editable = true }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

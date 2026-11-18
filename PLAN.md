@@ -112,7 +112,7 @@ lists what it blocks.
       lead their targets, and E0 step 4b checks the real driver. Switching the envs to the all-joints variant is
       S6.
 - [ ] S4 SCC environment (`docs/scc.md`), and `ArmReach3` trained there, nominal and DR. **Milestone 1.**
-- [ ] R0 The arm's driver as a package in robotic-arm (D9), done there under its own rules: a branch, and a PR the
+- [x] R0 The arm's driver as a package in robotic-arm (D9), done there under its own rules: a branch, and a PR the
       user merges. *Blocks R1.*
       - The BU Robotics Club's Arctos code (`BURC-ARCTOS-ARM/BU-robotics-club-arctos` at `adbdacf`, 41 tests green on
         a virtual bus) re-imported into `software/control/` as a real package, replacing the flattened April copy:
@@ -125,6 +125,14 @@ lists what it blocks.
       - Then here: bump the pin to the merged commit, `uv add --optional robot --editable
         ./third_party/robotic-arm/software/control`, and update `docs/hardware.md`'s pointers into `software/control/`
         in the same commit.
+
+      Done Nov 17: robotic-arm PR #134, merged as `8092565` with its CI green, and pinned here. The package is
+      `robotic_arm` 0.2.0, an editable path dependency in the `robot` extra; SCC's `sim` + `cuda` install set is
+      unchanged. Still unconfirmed, for E0: the CAN ids (1–6 in chain order), every sign (+1), and the boards'
+      firmware, so the e-stop sends plain 0xF7 unless `priority=True`. The pin also brought three CAD merges. They
+      move link masses by grams (upper_arm −3.7 g, forearm +3.0 g), and the full arm's worst shoulder load goes from
+      6.472 to 6.476 N·m. The holdable share and the max inertias are unchanged, so runs trained under the old pin
+      (S3, S4) need no retraining for it.
 - [ ] R1 `simgap.robot`: the experiment layer over R0's package. *Blocks R2, R3.*
       - The joint map (CAN id, `reduction`, sign; kept here until A4 sends the measured ones upstream), the safe box,
         `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
@@ -226,13 +234,13 @@ lists what it blocks.
 
 | # | decision | default / recommendation | decide by |
 |---|---|---|---|
-| D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.47 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.5 N·m peak) stays buildable for comparison. | ~~Nov 20~~ done |
+| D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.48 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.5 N·m peak) stays buildable for comparison. | ~~Nov 20~~ done |
 | D2 | Where the shared raw data lives | SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder | first recording (R3) |
 | D3 | Final report and presentation requirements: length, format, presentation date and length | Get them from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | Nov 20 |
 | D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
 | D5 | OptiTrack session dates | Two in week 2 (base_yaw: Nov 23 or 24, and Nov 28 or 29) and two in week 3 (Dec 1–2 for shoulder and elbow E1, Dec 3–4 for reaching) | Nov 19 |
 | D6 | Where the marker-mount CAD lives | Here, under `hardware/marker_mounts/`. These are project fixtures, built against the submodule's link STEPs and meshes, so robotic-arm stays the arm. | O1 |
-| D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: robotic-arm's launcher looks for a serial port, so either reflash to use its CLI, or pass `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
+| D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: the reflash only. Since R0 the package takes the interface as a parameter, and its launcher skips the serial-port search under `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
 | D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |
 

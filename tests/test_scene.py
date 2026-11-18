@@ -17,7 +17,7 @@ JAW_BUDGET = 1e-4  # m, for the jaw, which carries no net load
 # The truncated arm's worst shoulder gravity load (2.58 N*m) is at shoulder 0.843, elbow 1.18 rad.
 TRUNCATED_POSES = [(0.0, 0.0, 0.0), (0.5, 0.843, 1.18), (-1.0, -1.0, 1.5)]
 FULL_LOW_LOAD_POSE = (0.0, -1.0, 1.5)  # 0.1 N*m at the shoulder, 1.2 at the elbow
-FULL_WORST_POSE = (0.0, 0.843, 0.569)  # 6.47 N*m at the shoulder, 95 % of its 6.81 N*m cap
+FULL_WORST_POSE = (0.0, 0.843, 0.569)  # 6.48 N*m at the shoulder, 95 % of its 6.81 N*m cap
 # Every joint of the "all" arm off zero, the wrist folded down and turned, the jaws 6 mm open: holdable.
 ALL_POSES = [(0.3, -0.5, 1.0, 0.8, -1.0, 1.2, 0.006), (-1.0, 0.2, 0.4, -2.0, 0.5, -2.5, -0.01)]
 STILL_WRIST = (0.5, -0.8, 1.0, 0.005)  # the wrist and jaw part of the "nothing moves" pose on "all"
@@ -212,7 +212,7 @@ def test_torque_cap_is_live():
 
 
 def test_full_arm_holds_its_worst_pose_just_inside_the_cap():
-    """With 0.59 N*m motors the shoulder's cap (6.81 N*m) covers the full arm's worst pose (6.47), barely."""
+    """With 0.59 N*m motors the shoulder's cap (6.81 N*m) covers the full arm's worst pose (6.48), barely."""
     m = scene.arm("full").compile()
     d = settle(m, FULL_WORST_POSE, seconds=2.0)
     assert np.abs(d.qpos - FULL_WORST_POSE).max() < np.radians(1.0)
