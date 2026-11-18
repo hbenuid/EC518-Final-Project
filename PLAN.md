@@ -76,7 +76,7 @@ lists what it blocks.
 - [x] Repo set up: docs, PLAN, robotic-arm submodule, uv project (Playground 1.0.1, CPU/CUDA PyTorch), URDF load
       test, report skeleton, SCC job template
 - [x] Playground 1.0.1 spike and SCC CUDA 13 driver check (`docs/sim.md`)
-- [ ] **D1–D7 decided** (below). D1 decided Nov 17.
+- [ ] **D1–D7 decided** (below). D1 and D9 decided Nov 17.
 - [x] S1 `src/simgap/sim/scene.py`: the arm's `MjSpec` from the submodule URDF (`docs/sim.md` "Building the model").
       Both D1 variants, actuators on the three driven joints, explicit torque caps, collisions off, a `tip` site, and
       the `Reach3` target. A test that it compiles and holds a pose. *Blocks S2, S3.*
@@ -121,11 +121,26 @@ lists what it blocks.
       - Cost: 7–16 min per run, at 180–400k env steps/s depending on the GPU and DR.
       - Still to do: a deterministic evaluation of the settled tip error (A1). The policies are on the `full` variant
         and get retrained in S5/S6.
-- [ ] R1 `simgap.robot`: a CAN bus layer ported from robotic-arm's `motor_driver.py`. *Blocks R2, R3.*
-      - The joint map, `reduction`, the safe box, `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
-      - Batched requests (send all, then collect), and 0x01 auto-report if the firmware has it.
-      - A fake bus for tests.
+- [ ] R0 The arm's driver as a package in robotic-arm (D9), done there under its own rules: a branch, and a PR the
+      user merges. *Blocks R1.*
+      - The BU Robotics Club's Arctos code (`BURC-ARCTOS-ARM/BU-robotics-club-arctos` at `adbdacf`, 41 tests green on
+        a virtual bus) re-imported into `software/control/` as a real package, replacing the flattened April copy:
+        the CAN interface, the MKS protocol, the tests, `test_all_commands.py`, the CLI and the CAN-command
+        reference. Not the Arctos joint table, DH parameters or kinematics: the Arctos is a different arm.
+      - The commands from manual V1.0.9 that E0 needs: 0x40, 0x01, 0x38, 0x4C, 0x98, and homing (0x91, 0x3B, 0x92).
+      - What this repo needs from its API: sends that don't block on the reply, receive timestamps, the python-can
+        interface as a parameter (socketcan and slcan), a fake bus, an e-stop to every mapped motor, and limits passed
+        in by the caller.
+      - Then here: bump the pin to the merged commit, `uv add --optional robot --editable
+        ./third_party/robotic-arm/software/control`, and update `docs/hardware.md`'s pointers into `software/control/`
+        in the same commit.
+- [ ] R1 `simgap.robot`: the experiment layer over R0's package. *Blocks R2, R3.*
+      - The joint map (CAN id, `reduction`, sign; kept here until A4 sends the measured ones upstream), the safe box,
+        `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
+      - Batched polling (send all, then collect), and 0x01 auto-report if the firmware has it.
+      - Tests on the package's fake bus.
       - The adapter per D7.
+      - No MKS frame is built here. A protocol fix goes to robotic-arm (D9).
 - [ ] R2 E0 on base_yaw. *Blocks M3's design and R3.*
       - Firmware version (0x40: V1.0.9 for auto-report), CAN id, reduction, sign.
       - Round-trip time and polling rate, for 1 and 3 motors. Also the driver's auto-report mode (0x01) and 1 Mbit/s.
@@ -196,7 +211,8 @@ lists what it blocks.
         was rejected (`docs/sim.md`).
       - The polling rate re-measured with 6 motors.
 - [ ] R6 Gripper driver (D8). The MG996R is a PWM hobby servo, not a SERVO42D, so robotic-arm's CAN layer does not
-      reach it. The driver keeps `AGENTS.md`'s safety rules:
+      reach it. The microcontroller's firmware goes in robotic-arm's `software/firmware/<board>/` (D9), and the host
+      side lives here. The driver keeps `AGENTS.md`'s safety rules:
       - targets clamped to ±10.5 mm, and ramped under the `[gripper]` caps
       - `--dry-run`
       - a PWM cut that every motion script calls on Ctrl+C or any exception, alongside 0xF7 to the CAN motors
@@ -212,7 +228,8 @@ lists what it blocks.
 
 - [ ] A3 Report (`report/`): sections filled, `\todo{}`s gone, figures from A2. Presentation slides.
       **Milestone 8** (Dec 10).
-- [ ] A4 Upstream: robotic-arm `config.py` CAN ids and ratios, plus any measured sign or limit, as PRs there.
+- [ ] A4 Upstream, as PRs to robotic-arm: the CAN ids, signs and limits measured in E0 (R2, R4, R5) into `config.py`,
+      plus any reduction E0 contradicts.
 
 ## Open decisions
 
@@ -226,6 +243,7 @@ lists what it blocks.
 | D6 | Where the marker-mount CAD lives | Here, under `hardware/marker_mounts/`. These are project fixtures, built against the submodule's link STEPs and meshes, so robotic-arm stays the arm. | O1 |
 | D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: robotic-arm's launcher looks for a serial port, so either reflash to use its CLI, or pass `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
+| D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |
 
 ## Risks
 
@@ -233,6 +251,7 @@ lists what it blocks.
 |---|---|---|
 | Shoulder or elbow later than ~Dec 1 | No hardware reaching | Single-joint results are the floor (priority order). Reaching stays sim-only plus whatever joints exist. |
 | Shoulder torque short of the load | Stalls, lost steps, unsafe | D1 kept the full arm, so the arm stays where `actuator.holdable` allows (20 % torque headroom) and the safe box sits inside that. The stepper's closed loop reports a shaft error (0x39), so log it. If E0 shows less torque than estimated, the truncated arm is the fallback. |
+| Driver fixes found during bring-up live in robotic-arm (D9) | Each is a robotic-arm PR plus a pin bump, which slows R2, R4 and R5 | R0 lands the V1.0.9 commands before E0. A fix is tested by checking its branch out in the submodule, and the pin is committed only at a merged commit on robotic-arm's `main`. |
 | CAN polling too slow for a feedback loop | Reality shaping's feedback runs slow | Measure in R2 first. Fall back to feedforward-only shaping on top of the driver's internal loop, and report it as a limitation. |
 | OptiTrack precision vs ±0.38° backlash | H1 unresolvable on small effects | Wide marker baselines. Measure the noise floor at rest each session. Large-amplitude reversals. |
 | Lab time scarce | Few OptiTrack sessions | Encoder-only work between sessions. The logger is tested against a fake NatNet stream. Each session runs a fixed script. |
