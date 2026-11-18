@@ -11,7 +11,11 @@ Sources in the submodule:
 - `cad/lib/params.py`: every ratio, limit and home angle, tagged `[DESIGN]`, `[ESTIMATE]` or `[DATASHEET]`.
 - `cad/docs/open_issues.md`: the one list of what is not settled on the arm.
 - `cad/docs/cycloidal_drive.md`: the shoulder drive (§1.3 backlash, §7 performance).
-- `software/control/`: the existing motor-control CLI and the MKS CAN protocol (`src/motor_driver.py`).
+- `software/control/`: the `robotic_arm` package, which this repo installs from the submodule (the `robot` extra,
+  PLAN.md D9). It holds the CAN interface, the MKS SERVO42D protocol (`src/robotic_arm/motor_driver.py`, checked
+  against manual V1.0.9), the joint table (`src/robotic_arm/config.py`), a fake bus (`robotic_arm.fake`) and the CLI.
+  `docs/mks_can_protocol.md` is its command reference. Its "Errata in manual V1.0.9" section lists the example frames,
+  DLCs and captions the manual gets wrong.
 
 ## Joints
 
@@ -38,9 +42,9 @@ Since Nov 17 every joint is drivable in sim, for training and experiments (PLAN.
 come first on the real arm. The wrist follows on the same bus and drivers. The gripper needs a driver of its own (see
 below).
 
-robotic-arm counts reductions as **motor turns per joint turn**. `software/control/src/config.py`'s `gear_ratio` counts
-the reciprocal, **joint turns per motor turn**. This repo uses robotic-arm's direction (motor : joint) everywhere and
-names the variable `reduction`.
+robotic-arm's CAD counts reductions as **motor turns per joint turn**. `software/control/src/robotic_arm/config.py`'s
+`gear_ratio` counts the reciprocal, **joint turns per motor turn** (1/6 at base_yaw). This repo uses the CAD's
+direction (motor : joint) everywhere and names the variable `reduction`.
 
 ## Motors, drivers and the bus
 
@@ -51,17 +55,20 @@ names the variable `reduction`.
   the cycloidal drive's play are invisible to them. This is the premise of H1 and H3.
 - **CAN bus** at 500 kbit/s (the MKS factory default), through a CANable / slcan-compatible USB adapter driven by
   `python-can` (`/dev/ttyACM*` on Linux).
-- The protocol is in `software/control/src/motor_driver.py`. Each frame is the command byte, then the payload, then a
-  CRC byte, where `crc = (can_id + sum(data)) & 0xFF`. Commands used so far:
+- The protocol is in `software/control/src/robotic_arm/motor_driver.py`. Each frame is the command byte, then the
+  payload, then a CRC byte, where `crc = (can_id + sum(data)) & 0xFF`. Among its commands:
   - 0x31: cumulative encoder, int48
   - 0x32: speed, RPM
   - 0xF1: status
   - 0xF3: enable
   - 0xF5: absolute move by axis, with speed (RPM), acceleration (0–255) and int24 position in encoder counts
   - 0xF6: speed mode
-  - 0xF7: emergency stop
-- Every command in robotic-arm's driver waits for its reply (`_send_and_receive`), so one encoder read is a full
-  round trip. The polling rate this allows for 3 motors is unmeasured. It decides the logging and control rate
+  - 0xF7: emergency stop. Plain by default; V1.0.9's priority form (`F7 01`) is `priority=True`, because the boards'
+    firmware is not known yet
+  - the V1.0.9 additions below: 0x40, 0x01, 0x38, 0x4C, 0x98, and homing (0x90, 0x91, 0x3B, 0x92)
+- The package can send to every motor first and collect the replies after (`Arm.send_all`, then `Arm.collect`, or
+  `Arm.request_all` for both), so a poll of 3 motors need not be 3 round trips. Every reply carries python-can's
+  receive timestamp. The polling rate this allows is unmeasured. It decides the logging and control rate
   (`docs/data.md`).
 
 ### What the MKS manual (V1.0.9) adds
@@ -95,12 +102,15 @@ The manual is in `docs/papers/` and on
   auto-report.
 - **Adapter firmware.** slcan (now) makes python-can timestamp frames with `time.time()` after the USB/serial path.
   candleLight firmware (`gs_usb`) turns the CANable into a SocketCAN device `can0`, with **kernel receive timestamps**
-  and better behaviour under load. robotic-arm's launcher, however, looks for a serial port. This is decision D7 in
+  and better behaviour under load. The package takes the python-can interface as a parameter
+  (`CANInterface("can0", "socketcan", bitrate=None)`; the bitrate is then set by `ip link`), and its launcher skips the
+  serial-port search under `--interface socketcan`, so the software works with either firmware. This is decision D7 in
   `PLAN.md`.
-- **Which CAN id drives which joint is not confirmed** (`cad/docs/open_issues.md` "Not confirmed"). `config.py` names
-  only J1–J3, with placeholder ids 1–3 and `gear_ratio` 1.0. This repo keeps its own joint map
-  (`src/simgap/robot/`) and confirms it on the bench (`PLAN.md`). The fixes go back upstream to `config.py` as a small
-  PR.
+- **Which CAN id drives which joint is not confirmed** (`cad/docs/open_issues.md` "Not confirmed"). `config.py`'s
+  `JOINTS` lists all six joints with the CAD's reductions, hard limits and home angles. Its CAN ids (1–6 in chain
+  order) and every `sign` (+1) are placeholders, and the boards' MKS firmware is not known. This repo keeps its own
+  joint map (`src/simgap/robot/`) until E0 confirms it on the bench, and the measured values go back upstream to
+  `config.py` (PLAN.md A4).
 
 ### The gripper's MG996R
 
@@ -153,7 +163,7 @@ or from a fixed jig pose (`docs/mocap.md`).
 
 | base_link | shoulder_link | upper_arm_link | elbow_link | forearm_link | wrist_pitch_link | wrist_roll_link | jaws |
 |---|---|---|---|---|---|---|---|
-| 1.498 | 1.581 | 1.655 | 0.773 | 0.619 | 0.443 | 0.152 | 2 × 0.011 |
+| 1.498 | 1.580 | 1.651 | 0.773 | 0.622 | 0.443 | 0.152 | 2 × 0.011 |
 
 The total is 6.74 kg, of which 5.25 kg turns with base_yaw. The URDF loads directly in MuJoCo 4.0.1: 8 joints, 9
 meshes of 17k–52k vertices each, no actuators. MuJoCo turns each `<limit effort>` into a joint torque cap, so the

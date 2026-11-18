@@ -201,7 +201,7 @@ def test_servo_ctrl_adds_velocity_feedforward():
 
 def test_holdable(full):
     assert actuator.holdable(full, (0.0, 0.0, 0.0))
-    assert not actuator.holdable(full, (0.0, 0.843, 0.569))  # needs 6.47 N*m at the shoulder; 80 % of its cap is 5.45
+    assert not actuator.holdable(full, (0.0, 0.843, 0.569))  # needs 6.48 N*m at the shoulder; 80 % of its cap is 5.45
     assert not actuator.holdable(full, (0.0, 1.169, 0.57))  # the tip is on the table
     truncated = scene.arm("truncated").compile()
     assert actuator.holdable(truncated, (0.0, 0.843, 1.18))  # the truncated arm's worst gravity pose
