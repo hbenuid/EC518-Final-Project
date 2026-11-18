@@ -287,8 +287,26 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
 - Reward: closeness with 10 cm and 2 cm kernels. Penalties for each joint's gravity load past 80 % of its cap
   (measured from `qfrc_bias`, weight 5), for the tip below 5 cm (weight 50), and for the action rate. Metrics: final
   distance, and the hold-margin penalty.
-- Runner: 4096 worlds, (256, 256, 128) MLPs, 1500 iterations. On the desktop, smoke-run it with
-  `--overrides='{"nworld": 64, "max_iterations": 5}'`.
+- Runner: 4096 worlds, (256, 256, 128) MLPs, 1500 iterations (147M env steps). On the desktop, smoke-run it with
+  `--overrides='{"nworld": 64, "max_iterations": 5}'`. On SCC a run takes 7–16 min, depending on the GPU
+  (`docs/scc.md`).
+- **First training (Nov 17, SCC, seeds 0–2, `runs/reach3[_dr]_s<seed>`, the `full` variant, robotic-arm pin
+  `e138052`).** The current pin, `8092565`, moved link masses by ≤ 4 g. All six converge. The
+  fine-reach term levels off by iteration 750–1000, and mean return flattens with it. The hold-margin and below-table
+  penalties stay near zero. As in the tracking table, these are the trainer's own numbers: the median over the last
+  40 iterations, with the stochastic policy, in the task's own sim.
+
+  | | reach_fine per step (2 cm kernel), seeds 0 / 1 / 2 | reach_fine at iteration 100 | distance at the episode's last step |
+  |---|---|---|---|
+  | nominal | 0.361 / 0.372 / 0.368 | 0.10–0.14 | 12.5–12.9 cm |
+  | DR | 0.343 / 0.319 / 0.321 | 0.06–0.12 | 12.6–13.4 cm |
+
+  - `Metrics/distance` is a weak score. It is read at the episode's last step (`reduce="last"`), and the target moves
+    every 2–4 s, so it includes tips still on their way to a new target. It plateaued by iteration ~100, while
+    reach_fine kept rising.
+  - reach_fine is a time average over the whole episode, transits included.
+  - Neither number is the settled error. That needs a deterministic evaluation with the error read before each
+    target move (A1).
 
 **Switching to the all-joints variant** (S6 in PLAN.md) needs these changes before `variant="all"` is trusted:
 - `tasks.track_range` and `tasks.reach_bank` pass `joints=controlled_joints(variant)` to `holdable`, and the bank

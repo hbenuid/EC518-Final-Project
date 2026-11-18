@@ -25,7 +25,7 @@ The project is a uv project, and SCC uses the same lock file:
 
 ```sh
 # once, on SCC: uv itself, with its cache and Python builds kept out of the 10 GB home
-curl -LsSf https://astral.sh/uv/install.sh | sh
+curl -LsSf https://astral.sh/uv/0.13.6/install.sh | sh
 echo 'export UV_CACHE_DIR=/projectnb/rlvn/students/$USER/.uv-cache' >> ~/.bashrc
 echo 'export UV_PYTHON_INSTALL_DIR=/projectnb/rlvn/students/$USER/.uv-python' >> ~/.bashrc
 
@@ -34,15 +34,25 @@ cd /projectnb/rlvn/students/$USER/EC518-Final-Project
 uv sync --frozen --extra sim --extra cuda
 ```
 
+- uv is pinned to the desktop's version, 0.13.6, which wrote `uv.lock`. SCC's own `uv/0.7.3` module is too old for it.
+- The installer puts `uv` in `~/.local/bin` and adds `. "$HOME/.local/bin/env"` to `~/.bashrc`, `~/.bash_profile` and
+  `~/.profile`, so both ssh commands and `bash -l` job scripts find it.
+- Done for `bhsu25` on Nov 17. The user ran the install: Claude Code's auto mode blocks piping an installer to `sh`
+  and editing `~/.bashrc`.
+
 ## Getting code and data there
 
 Copy with rsync from the repo root. Never use `--delete`: checkpoints and data that exist only on SCC would go.
 
 ```sh
-rsync -av --exclude .git --exclude .venv --exclude data --exclude runs \
-  --exclude 'third_party/robotic-arm/cad/.venv' \
+rsync -av --exclude .git --exclude .venv --exclude data --exclude runs --exclude logs \
+  --exclude 'third_party/robotic-arm/cad/.venv' --exclude docs/papers \
+  --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
   ./ scc:/projectnb/rlvn/students/bhsu25/EC518-Final-Project/
 ```
+
+That is about 53 MB, mostly the submodule's CAD. `docs/papers` (git-ignored PDFs) and `logs/` (job output on SCC)
+stay where they are.
 
 Data for fine-tuning goes up separately into the same folder's `data/`. Results (`runs/<run>/`: checkpoints,
 metrics, videos) come back with `rsync scc:... ./runs/`.
@@ -59,3 +69,27 @@ qstat -u bhsu25
 ```
 
 Add `-t 1-N` for an array over a sweep file, as in the homework repo's `hw2/scc/train_il.qsub`.
+
+`qsub` options given on the command line override the template's. A smoke job before a batch of runs:
+
+```sh
+qsub -N simgap_smoke -l h_rt=00:30:00 scc/train.qsub --env=ArmReach3-DR --logdir=runs/smoke_reach3_dr \
+  --overrides='{"max_iterations": 30}'
+```
+
+That job took 84 s of wall time on an L40S, including the venv check and Warp's kernels. The first iteration took
+2.5 s, and each one after it 0.35 s.
+
+**Measured cost** (Nov 17). `ArmReach3` at 4096 worlds runs 1500 iterations (147M env steps) per run, with a 1 h
+walltime requested. `gpu_c=8.0` lands on any of these:
+
+| GPU | nominal: env steps/s, wall | DR: env steps/s, wall |
+|---|---|---|
+| L40S | 390–400k, 7 min | 254k, 10 min |
+| A40 | 220k, 12 min | 180k, 16 min |
+| A100 80GB | | 183k, 15 min |
+
+- The env steps/s figures are the trainer's `Perf/total_fps`.
+- DR costs about a third more. The A100 is no faster than the A40 here.
+- Each run writes 42 MB: 16 checkpoints of 2.5 MB, plus its events.
+- Copy a job's `logs/train.<jobid>.out` back as `runs/<run>.log`, next to the run.
