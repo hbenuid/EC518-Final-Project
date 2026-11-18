@@ -90,6 +90,8 @@ these:
 | A40 | 220k, 12 min | 180k, 16 min |
 | A100 80GB | | 183k, 15 min |
 
+- `ArmReachPose` (6 joints, 3000 iterations, 2 h walltime requested) per iteration: L40S 0.33 s nominal and 0.42 s
+  DR, A40 0.52–0.56 s and 0.69 s, A100 0.58 s nominal. That is 17–36 min per run (Nov 17–18).
 - The env steps/s figures are the trainer's `Perf/total_fps`.
 - DR costs about a third more. The A100 is no faster than the A40 here.
 - Each run writes 42 MB: 16 checkpoints of 2.5 MB, plus its events.

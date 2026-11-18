@@ -14,7 +14,9 @@ moves, change it here and say why in the commit.
   - `ArmJointTrack-<joint>` trained on the desktop CPU for base_yaw, shoulder and elbow, nominal and DR, in about
     5 min each (S3). `ArmReach3` trained on SCC GPUs, three seeds each nominal and DR, in 7–16 min each (S4).
   - Both are on the `full` variant, which welds the wrist, so they are retrained once the envs move to `all` (S5, S6).
-    The reach policies' settled tip error is not measured yet: that needs a deterministic evaluation (A1).
+    `simgap.sim.evaluate` measured the reach's settled tip error on Nov 18: 6 mm in sim (S7).
+  - `ArmReachPose` (S7, Nov 18): position **and** orientation on the `all` arm, wrist driven, sim only. It settles
+    12 mm and 7° from its targets.
 - **Arm:**
   - **base_yaw** is assembled and drivable over CAN.
   - **shoulder_pitch and elbow_pitch** are expected by **~Dec 1**.
@@ -48,9 +50,10 @@ moves, change it here and say why in the commit.
 2. **Should.** E1 on shoulder and elbow (H1, cycloidal vs belt). Reality shaping on base_yaw (H2 complete).
 3. **Could.** The 3-DOF reach on hardware with M0–M4. The wrist and gripper on the arm (D1 revised Nov 17):
    bring-up (R5, R6), E1 and single-joint tracking on the wrist joints, and the reach with the wrist driven. In sim
-   they cost little and come with S6.
-4. **Won't.** Orientation reaching. Grasping: the sim has no contacts, so the gripper is a joint with mass, not a
-   grasp.
+   they cost little and come with S6. Orientation reaching **in sim** (S7; moved up from Won't on Nov 17, the user's
+   call): it gives the wrist a job, since a position target alone leaves the wrist redundant.
+4. **Won't.** Orientation reaching on hardware: it needs the wrist brought up (R5) and wrist markers (O6), which come
+   last. Grasping: the sim has no contacts, so the gripper is a joint with mass, not a grasp.
 
 ## Milestones (re-dated)
 
@@ -207,10 +210,22 @@ lists what it blocks.
       - `DEFAULT_VARIANT = "all"`, and the envs on it, with the untracked joints at the env's hold pose.
       - Reach targets from `holdable(..., free=WRIST)` if the policy moves the wrist, or at the hold pose if it
         doesn't (`docs/sim.md`).
-      - M1's damping and friction ranges scaled for the wrist (`docs/methods.md`).
+      - ~~M1's damping and friction ranges scaled for the wrist (`docs/methods.md`).~~ Done in S7.
       - `ArmJointTrack-<joint>` for the wrist joints.
-      - The call sites to change (holdable's `joints=`, writing jaw_b with jaw_a, per-joint ramp caps, the DR ranges,
-        the hold pose) are listed in `docs/sim.md` "Environments", from S3.
+      - The call sites to change (holdable's `joints=`, writing jaw_b with jaw_a, the hold pose) are listed in
+        `docs/sim.md` "Environments". Per-joint ramp caps and the DR ranges were done in S7.
+- [x] S7 `ArmReachPose` (sim only, Could): the tip to a target position and orientation, on the `all` arm, with the
+      six arm joints driven and the gripper held. Targets from holdable six-joint poses, so all reachable
+      (`docs/sim.md`). Trained on SCC, nominal and DR. Plus `simgap.sim.evaluate`: the settled tip error, read before
+      each target moves, for any reach policy.
+      Done Nov 18, after three reward designs (`docs/sim.md`).
+      - v1 reached but ignored orientation (31°). v2 oriented but ignored position (10 cm).
+      - v3 scores both on one scale (1 rad = 10 cm): 11.6–12.4 mm and 6.4–7.2° settled, nominal, 3 seeds.
+      - DR costs about 1 mm in the nominal sim, and holds 14–15 mm in randomized sims where nominal drifts to
+        17–20 mm.
+      - The settled-error evaluation also gave ArmReach3 its real figure: 6 mm, not the 12.5 cm transit metric.
+        DR there: 7–8 mm against 9–10 mm in randomized sims, the first S5-style check that M1 works.
+      - `simgap.sim.video` films a policy for slides.
 - [ ] R5 Wrist bring-up, after R4. Until it is done, the real wrist is held still by its powered motors, at the pose
       the sim holds.
       - E0 for forearm_roll, wrist_pitch and wrist_roll: CAN id, firmware, reduction, sign, and whether the home

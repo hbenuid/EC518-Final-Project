@@ -72,8 +72,9 @@ tuned by the S5 sim-to-sim check (`PLAN.md`):
 
 The absolute ranges (`damping`, `frictionloss`) are sized for the three DRIVEN joints, whose caps are 3.2–6.8 N·m.
 They do not carry over to the `all` variant's wrist and gripper. wrist_roll's whole cap is 0.29 N·m, so 0.3 N·m of
-friction would stall it. *[ours]* For those joints, scale the two ranges by the joint's cap over base_yaw's: × 0.51
-for forearm_roll and wrist_pitch, × 0.09 for wrist_roll. The jaw, in newtons, waits for E0 on the gripper.
+friction would stall it. *[ours]* For those joints, the two ranges are scaled by the joint's cap over base_yaw's:
+× 0.51 for forearm_roll and wrist_pitch, × 0.09 for wrist_roll. `tasks._randomization` does this for every task
+that drives the wrist, `ArmReachPose` the first. The jaw, in newtons, gets none until E0 on the gripper.
 
 Backlash has no native MuJoCo model. The deadband on the target is a crude proxy, and it is noted as a limitation.
 Playground 1.0.1 expresses these as declarative randomization terms plus its control-delay processor

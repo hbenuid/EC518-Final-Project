@@ -9,6 +9,7 @@ All of Playground's trainer flags work unchanged: --seed, --overrides (runner co
 Registered tasks, for each controlled joint of the default variant:
 - ArmJointTrack-<joint>, ArmJointTrack-<joint>-DR
 - ArmReach3, ArmReach3-DR
+- ArmReachPose, ArmReachPose-DR: position and orientation, on the "all" arm with the wrist driven
 """
 
 import dataclasses
@@ -66,11 +67,20 @@ class ReachRunnerCfg(rsl_config.RslRlOnPolicyRunnerCfg):
         _ppo(self, hidden=(256, 256, 128), init_std=0.3)
 
 
+@dataclasses.dataclass
+class PoseRunnerCfg(ReachRunnerCfg):
+    """The pose reach: ArmReach3's runner, run twice as long for six joints and an orientation."""
+
+    max_iterations: int = 3000
+    save_interval: int = 250
+    experiment_name: str = "ArmReachPose"
+
+
 def task_ids() -> list[str]:
     ids = []
     for joint in tasks.controlled_joints():
         ids += [f"ArmJointTrack-{joint}", f"ArmJointTrack-{joint}-DR"]
-    return ids + ["ArmReach3", "ArmReach3-DR"]
+    return ids + ["ArmReach3", "ArmReach3-DR", "ArmReachPose", "ArmReachPose-DR"]
 
 
 def register() -> None:
@@ -83,6 +93,8 @@ def register() -> None:
             joint = env_id.removeprefix("ArmJointTrack-").removesuffix("-DR")
             env_fn = functools.partial(tasks.joint_track_env, joint=joint, dr=dr)
             env_registry.register(env_id, JointTrackRunnerCfg(experiment_name=env_id), env_fn)
+        elif env_id.startswith("ArmReachPose"):
+            env_registry.register(env_id, PoseRunnerCfg(experiment_name=env_id), functools.partial(tasks.pose_env, dr=dr))
         else:
             env_registry.register(env_id, ReachRunnerCfg(experiment_name=env_id), functools.partial(tasks.reach_env, dr=dr))
 
