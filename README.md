@@ -13,7 +13,8 @@ correction needs ground truth. It is fitted once on encoder data and once on Opt
 - **Proposal**: [`docs/proposal.pdf`](docs/proposal.pdf)
 - **Plan, status, open decisions**: [`PLAN.md`](PLAN.md)
 - **Working rules** (git, uv, the submodule, hardware safety, SCC): [`AGENTS.md`](AGENTS.md)
-- **The arm**: [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at `third_party/robotic-arm`
+- **The arm**: [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at `third_party/robotic-arm`. Its
+  driver package, `robotic_arm`, comes in with the `robot` extra.
 
 ## Getting started
 
@@ -47,7 +48,7 @@ docs/
   papers/                git-ignored local copies: ASAP, reality shaping, the MKS CAN manual V1.0.9
 src/simgap/
   sim/                   the arm's MjSpec scene, Playground 1.0.1 environments, training entry point
-  robot/                 CAN bus, MKS SERVO42D protocol, joint map, safe box
+  robot/                 the experiment layer over robotic_arm: joint map, safe box, caps, e-stop
   mocap/                 NatNet client, joint angles from rigid-body poses
   record/                the synchronized trial logger
   methods/               delta action model, reality-shaping controllers
@@ -56,6 +57,6 @@ configs/                 experiment and training configs, TOML (splits are fixed
 scc/                     SCC job templates
 tests/                   pytest; no hardware, network or GPU
 report/                  final report (IEEEtran; `make` in report/)
-third_party/robotic-arm/ submodule: the arm's CAD, URDF and motor-control CLI
+third_party/robotic-arm/ submodule: the arm's CAD, URDF and driver (the robotic_arm package and its CLI)
 data/, runs/             git-ignored: recorded trials, training outputs
 ```

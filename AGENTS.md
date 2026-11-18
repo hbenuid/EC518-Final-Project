@@ -43,8 +43,8 @@ loading.
 
 - `third_party/robotic-arm` is [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at a commit. Clone with
   `git clone --recurse-submodules`, or run `git submodule update --init` after a plain clone.
-- **Never edit files inside the submodule from here.** A fix to the arm's URDF, CAD or `config.py` is made in
-  robotic-arm under its own rules (its `AGENTS.md`: a worktree, a branch, a PR), then pulled in by bumping the pin.
+- **Never edit files inside the submodule from here.** A fix to the arm's URDF, CAD, driver or `config.py` is made
+  in robotic-arm under its own rules (its `AGENTS.md`: a worktree, a branch, a PR), then pulled in by bumping the pin.
 - Bumping the pin is a deliberate commit:
   `git -C third_party/robotic-arm fetch && git -C third_party/robotic-arm checkout <sha>`, then commit with
   `deps: robotic-arm <short-sha> - <why>`. Re-run the tests (the URDF load test checks the model still builds) and
@@ -60,7 +60,8 @@ loading.
   `pyproject.toml` and `uv.lock`. Python is 3.13 (`.python-version`). The extras are:
   - `sim`: MuJoCo Playground **1.0.1**, pinned exactly (PyTorch + MuJoCo Warp + RSL-RL; `docs/sim.md`)
   - `cpu` / `cuda`: PyTorch 2.13.0 CPU wheels (desktop) or CUDA 13.0 wheels (SCC). These two conflict, so pick one.
-  - `robot`: python-can, pyserial, natnet
+  - `robot`: python-can, pyserial, natnet, and robotic-arm's driver package `robotic_arm`, installed editable from the
+    submodule (`PLAN.md` D9)
 
   The desktop syncs `uv sync --extra sim --extra cpu --extra robot`. SCC syncs `uv sync --extra sim --extra cuda`.
 - Bump Playground only on purpose. Our env registration uses its private `_src` registry, and a patch release can
