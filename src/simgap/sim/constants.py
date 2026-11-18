@@ -33,7 +33,7 @@ MIMIC_SOLIMP = (0.95, 0.99, 0.001, 0.5, 2.0)
 # wrist and jaw joints welded. "all": every link and every joint, each with its motor.
 VARIANTS = ("truncated", "full", "all")
 MOTORS = {"truncated": DRIVEN, "full": DRIVEN, "all": JOINTS}  # the joints each variant drives, in actuator order
-DEFAULT_VARIANT = "full"  # [DESIGN] D1, decided Nov 17 (PLAN.md). The envs move to "all" once S3 merges.
+DEFAULT_VARIANT = "full"  # [DESIGN] D1, decided Nov 17 (PLAN.md). The envs move to "all" in S6.
 
 # Name prefix when an env attaches the arm to its own scene, as in Playground's SO-101 ("robot/").
 ATTACHMENT_PREFIX = "arm/"
@@ -160,7 +160,7 @@ FREE_GRID = 7
 DAMPING = {j: 0.0 for j in JOINTS}
 FRICTIONLOSS = {j: 0.0 for j in JOINTS}
 
-# ---- the truncated variant's tip (D1 chose the full arm; the truncated one stays buildable) ----------------------------------------------------------
+# ---- the truncated variant's tip (D1 chose the full arm; the truncated one stays buildable) --------------------------
 
 # A plate at the forearm interface carrying the tip's markers. Placeholder until O1 designs it. [ESTIMATE]
 TIP_PLATE_MASS = 0.05  # kg
