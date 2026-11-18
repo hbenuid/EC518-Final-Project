@@ -50,6 +50,9 @@ def test_torch_ramp_matches_actuator_ramp():
 
 
 def test_reference_stays_inside_its_range_and_the_caps():
+    """Peak speed and acceleration are checked on the sampled sines (sum of A*w and A*w^2), not by differencing r:
+    in float32, differencing twice over 2 ms steps out to 20 s amplifies rounding past the cap."""
+    torch.manual_seed(0)
     caps = actuator.session_caps()
     low, high = -0.8, 0.3
     ref = ReferenceDevice(
@@ -57,14 +60,12 @@ def test_reference_stays_inside_its_range_and_the_caps():
         amplitude=(math.radians(3), math.radians(30)), period=(1.5, 8.0), nworld=512, xpu_device="cpu",
     )
     ref._sample(torch.ones(512, dtype=torch.bool))
+    assert (ref._a * ref._w).sum(1).max() <= 0.9 * caps.speed * (1 + 1e-6)
+    assert (ref._a * ref._w**2).sum(1).max() <= 0.9 * caps.accel * (1 + 1e-6)
     dt = 0.002
     t = torch.arange(0.0, 20.0, dt)[None, :].expand(512, -1)
     r = ref.value(t)
-    v = torch.diff(r, dim=1) / dt
-    a = torch.diff(v, dim=1) / dt
     assert r.min() >= low and r.max() <= high
-    assert v.abs().max() <= caps.speed
-    assert a.abs().max() <= caps.accel
     assert ref.rate(torch.zeros(512)) == pytest.approx((r[:, 1] - r[:, 0]) / dt, abs=0.01)
 
 
