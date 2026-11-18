@@ -101,10 +101,16 @@ lists what it blocks.
       - Wrist and jaw goal jumps pass the goal by ≤ 0.16° or 0.06 mm.
       - The stiffened mimic keeps jaw_b within 0.03 mm.
       - MuJoCo Warp matches C MuJoCo to 1e-6.
-- [ ] S3 Playground envs, after the SO-101 pick-cube pattern, registered through `simgap.sim.train`. Train both
+- [x] S3 Playground envs, after the SO-101 pick-cube pattern, registered through `simgap.sim.train`. Train both
       nominal and DR (M1 ranges in `docs/methods.md`). *Blocks S4.*
       - `ArmJointTrack-<joint>` (one joint follows a reference window), trained to convergence on the desktop CPU
       - `ArmReach3` (tip to a target in the safe box, which sits inside `actuator.holdable`), CPU smoke run only
+
+      Done Nov 17: all six `ArmJointTrack` runs converged in ~5 min each on the CPU, with a mean |error| of
+      0.14–0.25° nominal and 0.30–0.35° with DR, against 0.56° for a fixed 100 ms lead. `ArmReach3` and `-DR`
+      smoke-ran. Found: streamed 0xF5 targets make the modelled driver lag (it stops on every target), so policies
+      lead their targets, and E0 step 4b checks the real driver. Switching the envs to the all-joints variant is
+      S6.
 - [ ] S4 SCC environment (`docs/scc.md`), and `ArmReach3` trained there, nominal and DR. **Milestone 1.**
 - [ ] R1 `simgap.robot`: a CAN bus layer ported from robotic-arm's `motor_driver.py`. *Blocks R2, R3.*
       - The joint map, `reduction`, the safe box, `--dry-run`, an e-stop on exit, and the 0x98 heartbeat.
