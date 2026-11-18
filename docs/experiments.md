@@ -101,8 +101,8 @@ fit) and the 10 held-out **test targets** are disjoint, fixed in config before r
 target 3 times.
 
 Metrics:
-- **final tip position error**, mm, from OptiTrack: the tip is the marker plate on the last moving link, or `tool0`
-  if the forearm is mounted (the `PLAN.md` decision)
+- **final tip position error**, mm, from OptiTrack: the `tip` rigid body near `tool0`, since the full arm is mounted
+  (`PLAN.md` D1, `docs/mocap.md`)
 - **per-joint tracking error** against the policy's simulated rollout, from OptiTrack
 - **minutes of real-robot data** each method consumed
 - for completeness, the same errors from the encoders, which shows how the arm's own sensors would have judged each

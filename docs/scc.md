@@ -81,7 +81,8 @@ That job took 84 s of wall time on an L40S, including the venv check and Warp's 
 2.5 s, and each one after it 0.35 s.
 
 **Measured cost** (Nov 17). `ArmReach3` at 4096 worlds runs 1500 iterations (147M env steps) per run, with a 1 h
-walltime requested. `gpu_c=8.0` lands on any of these:
+walltime requested (`-l h_rt=01:00:00` on the `qsub` line, over the template's 4 h). `gpu_c=8.0` lands on any of
+these:
 
 | GPU | nominal: env steps/s, wall | DR: env steps/s, wall |
 |---|---|---|

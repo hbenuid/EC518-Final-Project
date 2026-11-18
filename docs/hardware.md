@@ -166,6 +166,6 @@ or from a fixed jig pose (`docs/mocap.md`).
 | 1.498 | 1.580 | 1.651 | 0.773 | 0.622 | 0.443 | 0.152 | 2 × 0.011 |
 
 The total is 6.74 kg, of which 5.25 kg turns with base_yaw. The URDF loads directly in MuJoCo 4.0.1: 8 joints, 9
-meshes of 17k–52k vertices each, no actuators. MuJoCo turns each `<limit effort>` into a joint torque cap, so the
-URDF's 5 N·m placeholder caps the simulated shoulder below what the full arm needs (`docs/sim.md`, "What the Nov 17
-spike measured").
+meshes (17k–52k vertices on each of the seven links, 2.5k on each jaw), no actuators. MuJoCo turns each
+`<limit effort>` into a joint torque cap, so the URDF's 5 N·m placeholder caps the simulated shoulder below what the
+full arm needs (`docs/sim.md`, "What the Nov 17 spike measured").

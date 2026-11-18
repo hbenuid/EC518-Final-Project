@@ -79,7 +79,7 @@ builds the arm from the submodule URDF on every run.
    keeps it, named `jaw_mimic`, and the other variants delete it.
 2. **Variant.** The default is still `full` (`constants.DEFAULT_VARIANT`), because the S3 envs are built on it. D1
    was decided Nov 17 for the full arm with the wrist locked. The same day the user unlocked the wrist for training
-   and experiments (PLAN.md), so the default and the envs move to `all` once S3 merges.
+   and experiments (PLAN.md), so the default and the envs move to `all` in S6.
    - `all`: every link and every joint. The `tip` site is at `tool0`. 5.25 kg turns with base_yaw, the same as
      `full`.
    - `full`: delete the wrist and jaw joints, which welds those links to the elbow. The `tip` site is at `tool0`.
@@ -144,10 +144,11 @@ speed 1 RPM every (256 − acc) × 50 µs (manual V1.0.9 §9.1), rounded down so
 
 **Where the full arm can hold itself** (`actuator.holdable`). Each joint's gravity load must stay within 80 % of its
 cap, which leaves the rest for accelerating, and the tip at least 5 cm above the table. That holds in **68 % of the
-shoulder × elbow range**. No pose needs more than the shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow
-33°) needs 6.48 N·m, 95 % of it, so it holds but cannot move from there. The 20 % headroom rules out forward lean with
-the elbow raised (past shoulder 25° only an elbow below 9° is left), and 14 % of the range puts the tip below 5 cm.
-From shoulder −88° to −7°, the whole elbow range is usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
+shoulder × elbow range** (on a 120 × 120 grid; 67.4 % on the 48 × 48 grid below). No pose needs more than the
+shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow 33°) needs 6.48 N·m, 95 % of it, so it holds but cannot
+move from there. The 20 % headroom rules out forward lean with the elbow raised (past shoulder 25° only an elbow below
+9° is left), and 14 % of the range puts the tip below 5 cm. From shoulder −88° to −7°, the whole elbow range is
+usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
 
 **With the wrist free** (`all`), where the arm can hold itself depends on the wrist too. Measured over a 48 × 48
 shoulder × elbow grid and the wrist's whole range:
@@ -186,7 +187,7 @@ zero; E0 revisits Kp and D.
 - **D** is critical damping at the largest link inertia each joint sees in that region (0.139, 0.181 and 0.038 kg·m²),
   plus the armature. Everywhere else, and on the lighter truncated arm, the joint is overdamped, so it never rings. A
   test checks these inertias against the compiled model, so a submodule bump can't leave D stale.
-  - The wrist joints' inertia depends only on the joints past them: 2.17e-3, 1.80e-3 and 5.96e-5 kg·m² at most over
+  - The wrist joints' inertia depends only on the joints past them: 2.17e-3, 1.79e-3 and 5.96e-5 kg·m² at most over
     the wrist's range. The jaw's is both jaws, 21.9 g.
   - **With the wrist free**, the driven joints see 1.3 %, 2.2 % and 6.7 % more than they were tuned for, where the
     arm holds whatever the wrist does. D was left as it is: that leaves damping ratio 0.97 or more there, which

@@ -16,7 +16,8 @@ dependencies = [
 sim = ["playground[rl]==1.0.1"]
 cpu = ["torch==2.13.0", "torchvision==0.28.0"]    # the desktop (AMD GPU, no CUDA): CPU wheels, no NVIDIA libraries
 cuda = ["torch==2.13.0", "torchvision==0.28.0"]   # SCC: CUDA 13.0 wheels (driver 610.57.04 checked, docs/scc.md)
-# The real arm: CAN (MKS SERVO42D via the CANable), serial-port detection, OptiTrack NatNet.
+# The real arm: robotic-arm's driver package (robotic_arm, from the submodule; PLAN.md D9) over python-can and the
+# CANable, serial-port detection, OptiTrack NatNet.
 robot = [
     "python-can>=4.6.1",
     "pyserial>=3.5",

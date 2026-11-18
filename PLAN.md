@@ -5,39 +5,42 @@ moves, change it here and say why in the commit.
 
 ## Status (Nov 17)
 
-- **Nothing is built yet.** This repo was set up today. The proposal's milestones 1–3 (Oct 31, Nov 4, Nov 11) were
-  missed, and everything below is re-dated from today to the **Dec 10** final report and presentation.
+- **Milestone 1 is done** (Nov 17, five days early). Everything so far is in sim or in the driver: nothing has run on
+  the real arm or on OptiTrack yet. The proposal's milestones 1–3 (Oct 31, Nov 4, Nov 11) were missed, and everything
+  below is re-dated from Nov 17 to the **Dec 10** final report and presentation.
+- **Sim** (`docs/sim.md`):
+  - The arm's scene is built in code from the submodule URDF, with an actuator model on every joint that ramps each
+    target as the MKS driver does (S1, S2, S2b).
+  - `ArmJointTrack-<joint>` trained on the desktop CPU for base_yaw, shoulder and elbow, nominal and DR, in about
+    5 min each (S3). `ArmReach3` trained on SCC GPUs, three seeds each nominal and DR, in 7–16 min each (S4).
+  - Both are on the `full` variant, which welds the wrist, so they are retrained once the envs move to `all` (S5, S6).
+    `simgap.sim.evaluate` measured the reach's settled tip error on Nov 18: 6 mm in sim (S7).
+  - `ArmReachPose` (S7, Nov 18): position **and** orientation on the `all` arm, wrist driven, sim only. It settles
+    12 mm and 7° from its targets.
 - **Arm:**
   - **base_yaw** is assembled and drivable over CAN.
   - **shoulder_pitch and elbow_pitch** are expected by **~Dec 1**.
-  - The wrist joints and gripper **stay mounted** (D1, Nov 17), so the experiments run the full arm. **Since Nov 17
-    every joint is drivable in sim**, for training and experiments (D1 revised): the `all` variant. On the real arm
-    they come after the three DRIVEN joints (R5, R6). The full arm holds itself in about two thirds of its
-    shoulder × elbow range, with the 48 mm motors at 0.59 N·m (MKS current 2000 mA): 68 % with the wrist at 0, 64 %
-    whatever the wrist does (`docs/sim.md`).
+  - The wrist joints and gripper **stay mounted** (D1). Every joint is drivable in sim (the `all` variant). On the
+    real arm they come after the three DRIVEN joints (R5, R6).
+  - The full arm holds itself in about two thirds of its shoulder × elbow range, with the 48 mm motors at 0.59 N·m
+    (MKS current 2000 mA). Its worst pose needs 6.48 N·m of the shoulder's 6.81. robotic-arm's
+    `cycloidal_drive.md` §7 assumed a 0.45 N·m motor and estimates 5.2–6.1 N·m, so E0 checks the motors and the
+    current (`docs/hardware.md`).
   - The gripper's motor is an **MG996R hobby servo on PWM, not a SERVO42D on CAN**, so the real gripper needs a
     driver of its own (R6, D8).
-- **OptiTrack**: access is arranged, but nothing has been streamed yet.
-- **Sim stack: MuJoCo Playground 1.0.1** (PyTorch + MuJoCo Warp + RSL-RL), chosen Nov 17 over the frozen JAX 0.2.0.
-  The reasons and the fallback are in `docs/sim.md`.
-- **Compute**: single-joint environments train on the desktop CPU, which 1.0.1 supports. The 3-DOF reach trains on
-  BU SCC GPUs, where CUDA 13 was checked: driver 610.57.04 (`docs/scc.md`).
-- **Already known** (setup spike, Nov 17; `docs/sim.md`):
-  - The arm's URDF loads in MuJoCo 4.0.1 and runs in MuJoCo Warp on CPU: 31k physics steps/s with 64 worlds and
-    collisions off.
-  - Playground's SO-101 example trains on the desktop CPU at about 2,200 env steps/s.
-  - With the full arm on, the shoulder's peak gravity torque (6.5 N·m) is above the cycloidal drive's estimated
-    5.2–6.1 N·m. With nothing past the elbow, it is 2.5 N·m (`docs/hardware.md`). In sim, under the URDF's 5 N·m
-    effort cap, the full arm's shoulder falls to its limit, while the truncated arm holds its target to 0.007 rad.
-    This feeds decision D1.
-  - [3]'s soft reference servo (Kp = 30) droops about 10° at the shoulder, so the sim servo gains are set per joint
-    instead (`docs/methods.md`).
+- **Driver:** robotic-arm's `robotic_arm` package (R0, D9), pinned at `8092565` and installed by the `robot` extra.
+  The CAN ids, the signs and the boards' firmware stay placeholders until E0.
+- **OptiTrack:** access is arranged, but no session is booked (D5) and nothing has been streamed.
+- **Stack:** MuJoCo Playground 1.0.1 (PyTorch + MuJoCo Warp + RSL-RL), chosen Nov 17 over the frozen JAX 0.2.0
+  (`docs/sim.md`). Single-joint envs train on the desktop CPU, the reach on BU SCC GPUs with CUDA 13 (`docs/scc.md`).
+- **Next:** R1 (`simgap.robot`, unblocked by R0), then E0 on base_yaw (R2). O1–O3 in parallel, for Milestone 2 on
+  Nov 24. Decisions due: D4 (Nov 18), D5 (Nov 19), D3 (Nov 20), D7 (before R1).
 
 ## What changed from the proposal
 
 | proposal | now | why |
 |---|---|---|
-| Reaching with "all assembled joints" | A **3-DOF position reach** (base_yaw + shoulder + elbow), and **single-joint tracking** for every method | Only three joints will exist. Single-joint results are the floor that survives a late shoulder or elbow. |
+| Reaching with "all assembled joints" | A **3-DOF position reach** (base_yaw + shoulder + elbow), and **single-joint tracking** for every method | Only base_yaw is assembled, and the shoulder and elbow arrive ~Dec 1. The wrist stays mounted (D1), but driving it on the real arm is a Could. Single-joint results are the floor that survives a late shoulder or elbow. |
 | Milestones Oct 31 – Dec 10 | Nov 22 – Dec 10, below | Nothing built before Nov 17 |
 | Methods compared on reaching | Compared on single-joint tracking **and** reaching | ASAP's delta model and reality shaping are both per-joint at heart, so each joint gives a full comparison |
 
@@ -56,7 +59,7 @@ moves, change it here and say why in the commit.
 
 | # | milestone | proposal | new date | depends on |
 |---|---|---|---|---|
-| 1 | Reach policy (3-DOF) and single-joint tracking policy trained in MuJoCo Playground | Oct 31 | **Nov 22** | the arm scene (S1), actuator model |
+| 1 | Reach policy (3-DOF) and single-joint tracking policy trained in MuJoCo Playground | Oct 31 | **Nov 22**: done Nov 17 (S3, S4) | the arm scene (S1), actuator model |
 | 2 | OptiTrack and encoder logging on one clock (base_yaw) | Nov 4 | **Nov 24** | CAN layer, marker mounts, a lab session |
 | 3 | Baseline gap measured in single-joint tests: base_yaw, then shoulder and elbow as they arrive | Nov 11 | **Nov 25** (base_yaw), **Dec 2** (shoulder, elbow) | 1, 2 |
 | 4 | Domain-randomized policy tested on the arm | Nov 18 | **Nov 25** (single-joint), **Dec 3** (reach) | 1, 2 |
@@ -203,7 +206,7 @@ lists what it blocks.
 
 ### The wrist and gripper (Could; D1 revised Nov 17)
 
-- [ ] S6 After S3 merges:
+- [ ] S6 The envs on the all-joints variant, unblocked since S3 merged (Nov 17):
       - `DEFAULT_VARIANT = "all"`, and the envs on it, with the untracked joints at the env's hold pose.
       - Reach targets from `holdable(..., free=WRIST)` if the policy moves the wrist, or at the hold pose if it
         doesn't (`docs/sim.md`).
@@ -257,7 +260,7 @@ lists what it blocks.
 
 | # | decision | default / recommendation | decide by |
 |---|---|---|---|
-| D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.48 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.5 N·m peak) stays buildable for comparison. | ~~Nov 20~~ done |
+| D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.48 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.6 N·m peak, with its 50 g tip plate) stays buildable for comparison. | ~~Nov 20~~ done |
 | D2 | Where the shared raw data lives | SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder | first recording (R3) |
 | D3 | Final report and presentation requirements: length, format, presentation date and length | Get them from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | Nov 20 |
 | D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
@@ -277,7 +280,7 @@ lists what it blocks.
 | CAN polling too slow for a feedback loop | Reality shaping's feedback runs slow | Measure in R2 first. Fall back to feedforward-only shaping on top of the driver's internal loop, and report it as a limitation. |
 | OptiTrack precision vs ±0.38° backlash | H1 unresolvable on small effects | Wide marker baselines. Measure the noise floor at rest each session. Large-amplitude reversals. |
 | Lab time scarce | Few OptiTrack sessions | Encoder-only work between sessions. The logger is tested against a fake NatNet stream. Each session runs a fixed script. |
-| Playground 1.0.1 is days old (Nov 6), with a new `reaf` task API and our use of its private `_src` registry | A framework bug costs days | Pinned exactly. SO-101's pick-cube is the template. The spike already ran training and the arm on CPU. Fallback is 0.2.0 from `rss2025/uv.lock`, which changes only `src/simgap/sim/`. |
+| Playground 1.0.1 is days old (Nov 6), with a new `reaf` task API and our use of its private `_src` registry | A framework bug costs days | Pinned exactly. SO-101's pick-cube is the template. S3 and S4 trained the arm's envs on it, on the desktop CPU and on SCC GPUs. Fallback is 0.2.0 from `rss2025/uv.lock`, which changes only `src/simgap/sim/`. |
 | Self-contact between link meshes | Spurious motion in sim | Collisions off (seen in the spike). Joint limits and the safe box keep the arm clear. |
 | ASAP's code is humanoid IsaacGym/PyTorch, and its log-to-motion script was never released | Porting cost | Reimplement only the core (the `DeltaAction` env plus a frozen-Δ wrapper) in Playground. `docs/methods.md` has the details. |
 | The MKS driver has no current command, which [3] relies on | Reality shaping only partly replicable | Adaptation (a) over speed mode, fallback (b). The losses (no disturbance observer, a lower rate) are reported as limitations. |
