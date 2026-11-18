@@ -223,29 +223,105 @@ zero; E0 revisits Kp and D.
 
 ## Environments
 
+Built in S3 (`src/simgap/sim/tasks.py`, `components.py`, `train.py`):
+
 | env id | task | where it trains |
 |---|---|---|
-| `ArmJointTrack-<joint>` | One joint follows a reference trajectory window. Obs: the reference ahead, θ, θ̇, the last action. Action: a position target. Reward: tracking error and action rate. Used for every single-joint method comparison. | desktop CPU |
-| `ArmReach3` | Move the tip to a target in the safe box, with 3 joints | SCC |
-| `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions | desktop or SCC |
+| `ArmJointTrack-<joint>`, `…-DR` | One joint follows a reference; the others hold `HOLD_POSE`. Used for every single-joint method comparison. | desktop CPU |
+| `ArmReach3`, `ArmReach3-DR` | The tip goes to a target that a holdable pose reaches. | SCC (desktop: smoke runs) |
+| `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions. Not built yet. | desktop or SCC |
 
-Pattern, from `mujoco_playground/tasks/manipulation/pick_cube/so101/task.py`:
-1. The scene function.
-2. An env-config function returning a `reaf` `flat_scene` environment config (devices, observations, rewards,
-   resetters, randomization terms).
-3. `env_registry.register(env_id, runner_cfg, env_cfg_fn)`, with runner configs modelled on
-   `_src/rl/rsl_rl/env_rl_config.py`.
+`<joint>` is each controlled joint of the default variant: `base_yaw`, `shoulder_pitch`, `elbow_pitch`. The tasks
+take the controlled joints from the scene's actuators, never a fixed three, so a variant with more driven joints
+switches over with `--env_overrides='{"variant": "<name>"}'`.
 
-`python -m simgap.sim.train --env ArmReach3 --device cpu|cuda …` imports our registrations and then hands off to
-Playground's own `mujoco_playground.rl.rsl_rl.train.main`, so its flags work unchanged: `--overrides`, `--logdir`,
-`--wp_kernel_cache_dir`. Point `--logdir` at `runs/<run>/`.
+**Shared by both.**
+- The scene: a floor at z = 0 (the table top), with `scene.arm(variant)` attached under `arm/`. 2 ms physics,
+  `implicitfast`, 50 Hz policy, 10 s episodes.
+- Actions are **absolute joint targets**: a policy output in [−1, 1] maps onto each joint's allowed range. Task-level
+  processors can't see features, so a residual on the reference isn't clean in reaf, and absolute targets carry
+  straight over to the real arm's 0xF5.
+- Every target goes through `components.RampCommands`, a device-layer processor that runs every physics substep. It
+  is the batched torch twin of `actuator.Ramp` plus `servo_ctrl`, and a test checks it against them. Each world's ramp
+  restarts from its measured angles after a reset.
+- Observations go to one group, `policy`, which both actor and critic read. PPO: ELU MLPs with observation
+  normalisation, initial action std 0.3.
+
+**Streaming targets makes the driver lag, so the policy has to lead.** The ramp, like the MKS driver as modelled,
+re-plans on every new target and decelerates to stop on it. Targets 20 ms apart are too close for it to reach speed:
+commanding the reference's next value trails by 1.3° on average (p99 5.5°) at up to 60 °/s. A fixed 100 ms lead gets
+0.56°, and a learned policy can adapt its lead to the motion. E0 checks how the real driver behaves under streamed
+0xF5 (`docs/experiments.md`, step 4b), because this assumption shapes every tracking result.
+
+**`ArmJointTrack-<joint>`.**
+- Reference (`components.ReferenceDevice`): r(t) = c + Σ A_i sin(ω_i t + φ_i), two sines (one, a quarter of the
+  time, which covers [3]'s 20°, 2.5 s test). Amplitudes 3–30°, periods 1.5–8 s, scaled to stay under 90 % of the
+  speed and acceleration caps and inside the joint's tracking range. It is read off the sim clock. At reset the
+  tracked joint starts on it, moving with it.
+- Tracking range (`tasks.track_range`): around `HOLD_POSE`, where the full arm can hold itself with the other joints
+  held, 0.05 rad inside every edge: base_yaw ±92°, shoulder −101° to 8°, elbow −41° to 138°.
+- Hold pose for the untracked joints: base_yaw 0, shoulder −0.3 rad, elbow 0.8 rad.
+- Observation (14): the reference 20–200 ms ahead minus θ (10), the error now, θ, θ̇, the last action.
+- Reward: exp(−e²/σ²) with σ = 2° and with σ = 0.5°, minus 0.05 × (Δaction)². Metric: mean |error| in degrees.
+- Runner: 256 worlds, (128, 128) MLPs, 200 iterations of 24 steps: about 5 minutes on the desktop CPU, at
+  ~4,500 env steps/s.
+- **First training (Nov 17, seed 0, `runs/track_<joint>[_dr]_s0`).** All six converge within ~100 iterations. These
+  are the trainer's own numbers: the median over the last 40 iterations of the episode-mean |error|, with the
+  stochastic policy, in the task's own sim (DR runs in randomized worlds). A deterministic evaluation script is still
+  to be written (A1). For scale, commanding the reference 100 ms ahead gets 0.56°.
+
+  | joint | nominal: mean \|error\| | DR: mean \|error\| (p90 over iterations) |
+  |---|---|---|
+  | base_yaw | 0.25° | 0.30° (7.9°: occasional bad episodes) |
+  | shoulder_pitch | 0.14° | 0.30° (0.38°) |
+  | elbow_pitch | 0.16° | 0.35° (0.44°) |
+
+  base_yaw nominal ran 400 iterations. Its reward peaked around iteration 100–160 and slipped slightly after, hence
+  the 200 default.
+
+**`ArmReach3`.**
+- Targets and start poses come from `tasks.reach_bank`: 4096 random poses that `actuator.holdable` accepts (base_yaw
+  within ±1.6 rad), with their tip positions. Every target is reachable without leaving the holdable region. The
+  target moves every 2–4 s.
+- Observation (15): θ, θ̇, tip-to-target, target, the last action.
+- Reward: closeness with 10 cm and 2 cm kernels. Penalties for each joint's gravity load past 80 % of its cap
+  (measured from `qfrc_bias`, weight 5), for the tip below 5 cm (weight 50), and for the action rate. Metrics: final
+  distance, and the hold-margin penalty.
+- Runner: 4096 worlds, (256, 256, 128) MLPs, 1500 iterations. On the desktop, smoke-run it with
+  `--overrides='{"nworld": 64, "max_iterations": 5}'`.
+
+**Switching to the all-joints variant** (S6 in PLAN.md) needs these changes before `variant="all"` is trusted:
+- `tasks.track_range` and `tasks.reach_bank` pass `joints=controlled_joints(variant)` to `holdable`, and the bank
+  probably `free=C.WRIST` too.
+- `ReferenceDevice` and `ReachResetter` write `jaw_b = −jaw_a` (`C.MIMIC`) wherever they set qpos.
+- `RampCommands` takes per-joint caps from `session_caps(joints=…)`, because the jaw is prismatic (m/s).
+- `_randomization` scales damping and friction to each wrist joint's cap. The absolute ranges would stall
+  wrist_roll, whose cap is 0.29 N·m (`docs/methods.md`).
+- `HOLD_POSE` gains wrist entries. Today they default to 0.
+
+**Training.** `python -m simgap.sim.train --env=<id> --device=cpu|cuda --logdir=runs/<run>/` registers our tasks,
+then hands off to Playground's `mujoco_playground.rl.rsl_rl.train.main`, so its flags work unchanged: `--seed`,
+`--overrides` (runner config), `--env_overrides` (task arguments), `--resume_path`, `--wp_kernel_cache_dir`.
+Registration uses Playground's private `_src.rl.env_registry` (see "Private API" above).
+
+**Watching a policy.** `python -m simgap.sim.play --env=<id> --device=cpu --resume_path=runs/<run>/model_<n>.pt`
+opens Playground's viewer in the browser, at localhost:8080. It has no authentication and listens on every
+interface. Its native window (`--gfx=`) crashes inside MuJoCo Studio's renderer on the desktop (Nov 17). The Policy
+panel switches checkpoints live. In `ArmJointTrack`, a translucent green sphere (the ghost) shows where the tip would
+be with the joint on its reference, set every step by `ReferenceDevice`. It touches nothing.
 
 ## Domain randomization
 
-1.0 does randomization declaratively, as environment config terms: `randomize_field` over model fields by regex,
-with uniform noise, and `StochasticSubstepCommands` for control delay. The M1 ranges are in `docs/methods.md`. Check
-the exact API against the installed `reaf` source when writing it. These details come from reading the source, not
-from docs.
+The `-DR` tasks apply M1 (`docs/methods.md`), redrawn per world every episode:
+- **Model terms**, through reaf's `DomainRandomizationResetter` with `trigger="reset"`. Link masses ×[0.8, 1.2] and
+  CoM ±5 mm, actuator Kp and Kd ×[0.7, 1.3], armature ×[0.5, 2], joint damping [0, 0.5] N·m·s/rad, and friction loss
+  [0, 0.3] N·m, all over bodies, actuators and DoFs named `arm/…`.
+- **Command delay** of 0–40 ms: reaf's `StochasticSubstepCommands`, ahead of the ramp in the device layer.
+- **Backlash play** of 0–0.5°: `RampCommands`' `deadband`. The target the ramp follows moves only once the command has
+  pushed through the play.
+- **Angle observation noise** with σ = 0.05° (uniform ±0.087°), on every observation built from θ.
+
+The S5 sim-to-sim check tunes these ranges.
 
 ## System identification
 

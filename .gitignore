@@ -28,3 +28,6 @@ docs/papers/
 .DS_Store
 .vscode/
 .idea/
+
+# MuJoCo writes warnings here, in whatever directory it runs from
+MUJOCO_LOG.TXT

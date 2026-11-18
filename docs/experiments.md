@@ -45,6 +45,11 @@ belt).
 2. Confirm each `reduction`. Command N motor turns, then measure the joint with OptiTrack or a protractor.
 3. Confirm the **sign** of each axis against the URDF (positive motion in the viewer = positive on the arm).
 4. Measure the CAN round-trip time and the achievable encoder polling rate for 1 and 3 motors.
+4b. **Stream 0xF5 targets at 50 Hz** (one joint, slowly first) and log the encoder. The sim assumes the driver
+   re-plans its trapezoid from its current speed on every new target and decelerates to stop on it. Streaming the
+   reference's next value then lags by up to ~6° at 60 °/s, and a policy has to lead its targets (`docs/sim.md`,
+   "Environments"). If the driver instead keeps its speed between targets, or stops first, change
+   `components.RampCommands` to match before trusting any sim-to-real number.
 5. Define the **safe box**, the joint ranges allowed in experiments: inside the URDF limits by a margin, clear of the
    table and of the arm itself, and inside the region where the full arm can hold itself (`simgap.sim.actuator.holdable`:
    about two thirds of the shoulder × elbow range, excluding mostly forward lean with the elbow raised; `docs/sim.md`). Use
