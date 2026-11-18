@@ -145,14 +145,14 @@ speed 1 RPM every (256 − acc) × 50 µs (manual V1.0.9 §9.1), rounded down so
 **Where the full arm can hold itself** (`actuator.holdable`). Each joint's gravity load must stay within 80 % of its
 cap, which leaves the rest for accelerating, and the tip at least 5 cm above the table. That holds in **68 % of the
 shoulder × elbow range**. No pose needs more than the shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow
-33°) needs 6.47 N·m, 95 % of it, so it holds but cannot move from there. The 20 % headroom rules out forward lean with
+33°) needs 6.48 N·m, 95 % of it, so it holds but cannot move from there. The 20 % headroom rules out forward lean with
 the elbow raised (past shoulder 25° only an elbow below 9° is left), and 14 % of the range puts the tip below 5 cm.
 From shoulder −88° to −7°, the whole elbow range is usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
 
 **With the wrist free** (`all`), where the arm can hold itself depends on the wrist too. Measured over a 48 × 48
 shoulder × elbow grid and the wrist's whole range:
 - **The wrist matters little to the shoulder.** It moves the shoulder's gravity load by at most ±0.35 N·m, 5 % of the
-  cap. The worst pose over every wrist angle needs 6.52 N·m (96 %), against 6.47 with the wrist at 0. The elbow
+  cap. The worst pose over every wrist angle needs 6.52 N·m (96 %), against 6.48 with the wrist at 0. The elbow
   peaks at 2.11 N·m (2.06).
 - **The wrist's own loads are small.** forearm_roll and wrist_pitch carry up to 0.18 N·m, 11 % of their 1.62 N·m.
   wrist_roll carries 0.007 N·m of its 0.29. Through the mimic the two jaws' weights cancel.
@@ -290,7 +290,8 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
 - Runner: 4096 worlds, (256, 256, 128) MLPs, 1500 iterations (147M env steps). On the desktop, smoke-run it with
   `--overrides='{"nworld": 64, "max_iterations": 5}'`. On SCC a run takes 7–16 min, depending on the GPU
   (`docs/scc.md`).
-- **First training (Nov 17, SCC, seeds 0–2, `runs/reach3[_dr]_s<seed>`, the `full` variant).** All six converge. The
+- **First training (Nov 17, SCC, seeds 0–2, `runs/reach3[_dr]_s<seed>`, the `full` variant, robotic-arm pin
+  `e138052`).** The current pin, `8092565`, moved link masses by ≤ 4 g. All six converge. The
   fine-reach term levels off by iteration 750–1000, and mean return flattens with it. The hold-margin and below-table
   penalties stay near zero. As in the tracking table, these are the trainer's own numbers: the median over the last
   40 iterations, with the stochastic policy, in the task's own sim.
