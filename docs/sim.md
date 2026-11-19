@@ -438,6 +438,27 @@ settled error, which the trainer's metrics don't:
 - It needs EGL (any GPU with Mesa or NVIDIA drivers) and no display. The native viewer (`--gfx=`) crashes on the
   desktop, but this works there.
 
+**Figures for slides** (`simgap.analysis`, Nov 18). Both write to `runs/presentation/` by default and read the
+training runs under `--runs`. A chart or shot whose runs are missing is skipped with a note.
+- `python -m simgap.analysis.figures [--only …]` makes the charts, 1600 × 900 PNGs in the dataviz reference palette:
+  - the reach's settled error and its learning curve
+  - single-joint tracking
+  - the pose-reach reward designs and their training curves
+  - where the arm can hold itself, and the reach targets in 3D
+  - SCC training speed, and four headline numbers
+- Every number in them is computed from the runs, the job logs copied next to them (`<run>.log`) and the model.
+  - Settled errors come from `simgap.sim.evaluate`, cached in `runs/presentation/settled.json` by checkpoint and its
+    modification time.
+  - The first full run evaluates 19 checkpoints, about 7 min on the desktop CPU.
+- `MUJOCO_GL=egl python -m simgap.analysis.renders [--only …]` makes the videos and stills, in `simgap.sim.video`'s look:
+  - the pose reach and the 3-DOF reach
+  - the three reward designs side by side
+  - 25 arms in parallel
+  - a ghosted multi-reach still
+  - gripper close-ups
+
+  It takes about 10 min.
+
 ## Domain randomization
 
 The `-DR` tasks apply M1 (`docs/methods.md`), redrawn per world every episode:

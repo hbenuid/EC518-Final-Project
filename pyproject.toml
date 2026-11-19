@@ -13,7 +13,16 @@ dependencies = [
 [project.optional-dependencies]
 # Simulation and training: MuJoCo Playground 1.0.1 (PyTorch + MuJoCo Warp + RSL-RL), pinned exactly because the env
 # registry is private API (docs/sim.md). Pick exactly one of `cpu` / `cuda` with it.
-sim = ["playground[rl]==1.0.1"]
+# imageio, matplotlib, pillow and tensorboard came in through Playground already; they are listed because
+# simgap.sim.video and simgap.analysis import them directly.
+sim = [
+    "imageio>=2.38",
+    "imageio-ffmpeg>=0.8",
+    "matplotlib>=3.11",
+    "pillow>=13",
+    "playground[rl]==1.0.1",
+    "tensorboard>=2.21",
+]
 cpu = ["torch==2.13.0", "torchvision==0.28.0"]    # the desktop (AMD GPU, no CUDA): CPU wheels, no NVIDIA libraries
 cuda = ["torch==2.13.0", "torchvision==0.28.0"]   # SCC: CUDA 13.0 wheels (driver 610.57.04 checked, docs/scc.md)
 # The real arm: robotic-arm's driver package (robotic_arm, from the submodule; PLAN.md D9) over python-can and the
