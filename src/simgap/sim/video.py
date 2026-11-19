@@ -33,10 +33,9 @@ LINK_COLOURS = {
 }
 
 
-def look_scene(variant: str, oriented: bool, width: int, height: int) -> mujoco.MjModel:
-    """`scene.world` with a target, dressed for a video: two-tone links, a gradient sky, a quiet grid floor, and an
-    offscreen buffer of the video's size."""
-    spec = scene.world(variant, target=True)
+def dress(spec: mujoco.MjSpec, width: int, height: int, floor_repeat: int = 20) -> None:
+    """Dress a scene for video, in place: a gradient sky, a quiet grid on the geom named `floor`, two-tone arm links
+    (any body named `<prefix>/<link>`), shadows, and an offscreen buffer of the video's size."""
     spec.visual.global_.offwidth, spec.visual.global_.offheight = width, height
     spec.visual.quality.shadowsize = 4096
     spec.add_texture(
@@ -47,14 +46,20 @@ def look_scene(variant: str, oriented: bool, width: int, height: int) -> mujoco.
         name="grid", type=mujoco.mjtTexture.mjTEXTURE_2D, builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
         rgb1=[0.91, 0.91, 0.92], rgb2=[0.88, 0.88, 0.90], width=512, height=512,
     )
-    spec.add_material(name="floor", textures=["", "grid"], texrepeat=[20, 20])
+    spec.add_material(name="floor", textures=["", "grid"], texrepeat=[floor_repeat, floor_repeat])
     spec.add_material(name="plastic", specular=0.3, shininess=0.4)
     floor = spec.geom("floor")
     floor.material, floor.rgba = "floor", [1, 1, 1, 1]
     for geom in spec.geoms:
-        link = geom.parent.name.removeprefix(C.ATTACHMENT_PREFIX)
+        link = geom.parent.name.partition("/")[2]
         if link in LINK_COLOURS:
             geom.material, geom.rgba = "plastic", LINK_COLOURS[link]
+
+
+def look_scene(variant: str, oriented: bool, width: int, height: int) -> mujoco.MjModel:
+    """`scene.world` with a target, dressed for a video (`dress`), with the target's orientation bars if `oriented`."""
+    spec = scene.world(variant, target=True)
+    dress(spec, width, height)
     if oriented:
         tasks.add_target_axes(spec.body(scene.TARGET))
     return spec.compile()
