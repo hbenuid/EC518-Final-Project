@@ -1271,7 +1271,12 @@ robot = [
     { name = "robotic-arm" },
 ]
 sim = [
+    { name = "imageio" },
+    { name = "imageio-ffmpeg" },
+    { name = "matplotlib" },
+    { name = "pillow" },
     { name = "playground", extra = ["rl"] },
+    { name = "tensorboard" },
 ]
 
 [package.dev-dependencies]
@@ -1282,13 +1287,18 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "imageio", marker = "extra == 'sim'", specifier = ">=2.38" },
+    { name = "imageio-ffmpeg", marker = "extra == 'sim'", specifier = ">=0.8" },
+    { name = "matplotlib", marker = "extra == 'sim'", specifier = ">=3.11" },
     { name = "mujoco", specifier = "==4.0.1" },
     { name = "natnet", marker = "extra == 'robot'", specifier = ">=0.3.0" },
     { name = "numpy", specifier = ">=2.0" },
+    { name = "pillow", marker = "extra == 'sim'", specifier = ">=13" },
     { name = "playground", extras = ["rl"], marker = "extra == 'sim'", specifier = "==1.0.1" },
     { name = "pyserial", marker = "extra == 'robot'", specifier = ">=3.5" },
     { name = "python-can", marker = "extra == 'robot'", specifier = ">=4.6.1" },
     { name = "robotic-arm", marker = "extra == 'robot'", editable = "third_party/robotic-arm/software/control" },
+    { name = "tensorboard", marker = "extra == 'sim'", specifier = ">=2.21" },
     { name = "torch", marker = "extra == 'cpu'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "simgap", extra = "cpu" } },
     { name = "torch", marker = "extra == 'cuda'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "simgap", extra = "cuda" } },
     { name = "torchvision", marker = "extra == 'cpu'", specifier = "==0.28.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "simgap", extra = "cpu" } },
