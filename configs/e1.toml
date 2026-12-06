@@ -1,0 +1,63 @@
+# E1, the single-joint gap (docs/experiments.md): the command set and its train/test split, read by simgap.record.e1.
+# Fixed BEFORE the data it governs is recorded (AGENTS.md "Data"). A change after a session is a new split: say so in
+# the commit, and never move a recorded test trial into training.
+#
+# Angles are the arm's own degrees (as the dashboard shows them), like configs/limits.toml's [safe_box]; every target
+# must lie inside the safe box, or the plan refuses to run. Speeds and ramps are the session caps (configs/limits.toml).
+
+rate_hz = 50.0        # 0xF5 targets per second for streamed trajectories: the policies' control rate (docs/sim.md)
+poll_hz = 200.0       # encoder reads per second, best effort; each read's round trip is logged
+repeats = 5           # of every train trajectory
+settle_s = 1.0        # recorded at rest before the first command and after the last
+
+[steps]               # this project's (not [3]'s): reversals separate backlash from lag
+sizes_deg = [2.0, 5.0, 20.0]   # each up and back, then down and back, from each start angle
+hold_s = 1.5                   # after each command
+test_start = 2                 # the start angle (index into a hold's starts_deg) held out for test
+
+[sine_test]           # [3]'s test sinusoid, exactly: 20 deg, 2.5 s period, 20 s (8 cycles), 5 runs. Test split.
+amplitude_deg = 20.0
+period_s = 2.5
+duration_s = 20.0
+runs = 5
+
+[sine_train]          # a grid that excludes the test pair; pairs past 90 % of the speed or acceleration cap are dropped
+amplitudes_deg = [5.0, 10.0, 20.0, 30.0]
+periods_s = [1.5, 2.5, 4.0, 5.0]
+min_duration_s = 8.0  # whole cycles, at least this long
+
+[chirp]               # 0.1-2 Hz; the amplitude shrinks with frequency to stay at 90 % of the caps
+f0_hz = 0.1
+f1_hz = 2.0
+amplitude_deg = 5.0
+duration_s = 30.0
+
+[sync]                # docs/data.md: a sharp step on base_yaw that lines q_enc up with q_mocap, at each session's start and end
+joint = "base_yaw"
+step_deg = 10.0
+hold_s = 2.0
+
+[rest]                # docs/mocap.md: the noise floor, everything still
+duration_s = 30.0
+
+[sweep]               # docs/mocap.md: the axis fit, one slow pass over each joint's sweep_deg and back
+speed_dps = 10.0
+
+# Per joint: `sweep_deg`, the axis fit's range (run in the first hold), and `holds`, each a pose for the OTHER joints
+# and three start angles for the steps (the sinusoids and the chirp centre on the middle one). Chosen Dec 5 in sim,
+# under the Twin's map (configs/limits.toml): every target inside the URDF's range and holdable with 20 % torque to
+# spare, the wrist at its preset. The upper arm stands about vertical at shoulder -80, the forearm about in line with
+# it at elbow 10 there. The shoulder runs twice because its gap should depend on gravity: unloaded (upper arm about
+# vertical, gravity load within +-3.5 N*m over the steps) and loaded (leaning forward, -1 to -5.1 N*m).
+[joint.base_yaw]
+sweep_deg = [-90.0, 90.0]
+holds.default = { pose = { shoulder_pitch = -80.0, elbow_pitch = 10.0 }, starts_deg = [-45.0, 0.0, 45.0] }
+
+[joint.shoulder_pitch]
+sweep_deg = [-125.0, -35.0]
+holds.unloaded = { pose = { base_yaw = 0.0, elbow_pitch = 10.0 }, starts_deg = [-90.0, -80.0, -70.0] }
+holds.loaded = { pose = { base_yaw = 0.0, elbow_pitch = 50.0 }, starts_deg = [-120.0, -110.0, -100.0] }
+
+[joint.elbow_pitch]
+sweep_deg = [-40.0, 75.0]
+holds.default = { pose = { base_yaw = 0.0, shoulder_pitch = -80.0 }, starts_deg = [-20.0, 10.0, 40.0] }

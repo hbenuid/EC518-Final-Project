@@ -134,13 +134,13 @@ KP = {
 # depend on. For the jaw, both jaws, since jaw_b moves with it. tests/test_actuator.py checks these against the
 # compiled models, so a submodule bump that moves the masses fails there instead of leaving KD stale.
 LINK_INERTIA_MAX = {
-    "base_yaw": 0.1394,
-    "shoulder_pitch": 0.1811,
-    "elbow_pitch": 0.0380,
-    "forearm_roll": 2.17e-3,
-    "wrist_pitch": 1.79e-3,
-    "wrist_roll": 5.96e-5,
-    "jaw_a": 0.0219,
+    "base_yaw": 0.1401,
+    "shoulder_pitch": 0.1829,
+    "elbow_pitch": 0.0387,
+    "forearm_roll": 2.21e-3,
+    "wrist_pitch": 1.82e-3,
+    "wrist_roll": 6.69e-5,
+    "jaw_a": 0.0287,
 }
 
 # Velocity gain, N*m*s/rad (N*s/m for the jaw): critical damping at the largest inertia, D = 2*sqrt(Kp*I) with

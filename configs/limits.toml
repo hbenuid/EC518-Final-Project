@@ -8,7 +8,7 @@
 #
 # Chosen Nov 17. 60 deg/s covers [3]'s sinusoid test, which peaks at 50 deg/s. 200 deg/s^2 covers its 126 deg/s^2 peak,
 # and leaves the full arm's shoulder 0.7 N*m of torque headroom at its worst holdable pose.
-# The safe box joins this file after E0 (docs/experiments.md).
+# The safe box is at the end of this file.
 
 [joint]
 max_speed_deg_s = 60.0
@@ -29,3 +29,16 @@ max_accel_deg_s2 = 235.3
 [gripper]
 max_speed_mm_s = 20.0
 max_accel_mm_s2 = 200.0
+
+# The safe box (docs/experiments.md E0 step 5): where experiments may send each joint, in the ARM'S OWN degrees (as
+# robotic-arm's dashboard shows them, counted from each joint's saved home angle), not the URDF's. simgap.robot refuses
+# to move a joint without an entry here, and robotic_arm checks the arm's saved limits (arm_settings.json) on top.
+# Chosen Dec 5 inside both the arm's saved limits and the URDF's range under the Twin's map (arm_settings.json
+# urdf_offset_deg / urdf_direction at robotic-arm 7a6d93e: shoulder URDF = -132.42 - arm, elbow URDF = 89.41 - arm), so
+# the sim can replay every trial; 5 deg in from the tighter end. The shoulder's preset (0, upper arm level over the
+# base's back) is URDF -132.42, past the URDF's -120: the box starts at -17.5. Whether the arm holds itself depends on
+# the other joints, so `simgap.record.e1 plan` checks every E1 target and hold pose in sim (`actuator.holdable`).
+[safe_box]
+base_yaw = [-170.0, 170.0]
+shoulder_pitch = [-145.0, -17.5]
+elbow_pitch = [-49.4, 82.1]

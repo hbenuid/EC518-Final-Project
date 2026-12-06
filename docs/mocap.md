@@ -56,40 +56,28 @@ frame. The mocap-to-`base_link` transform comes from the `base` body plus its mo
 6. The experiment script.
 7. Sync move again at the end.
 
-## Streaming (NatNet)
+## Streaming (MQTT, the RASTIC lab)
 
-Motive streams rigid-body poses over NatNet to the logging PC (Fedora), over the network. `src/simgap/mocap/`
-receives them and timestamps each frame on the host clock (`docs/data.md`).
+The lab's Motive publishes each rigid body to the lab's MQTT broker (`rasticvm.internal:1883`, reachable only on the
+lab network), one topic per body, `rb/<Motive name>`, as JSON: `pos` [x, y, z] in metres, `rot` [qx, qy, qz, qw], and a
+`metadata` block with at least `motive_timestamp`, in Motive's frame (Y up). The mpc-quadrotor-landing project flew a
+Crazyflie on this stream. The broker, and the topic each of our bodies arrives on, are in `configs/mocap.toml`; the
+bodies carry an `arm_` prefix in Motive because the lab is shared.
 
-**Client: `natnet` 0.3.0** from PyPI (TimSchneider42/python-natnet-client, MIT, pure Python). It is in the `robot`
-extra. It handles NatNet 4.x and binds multicast correctly on Linux. The alternatives, and why not:
+`simgap.mocap.logger` subscribes with paho-mqtt (the `robot` extra), stamps each message with `time.time_ns()` as it
+arrives, the clock the encoders use (`docs/data.md`), and keeps the raw payload beside the parsed pose, so a metadata
+field found later is not lost. `simgap.record.e1` records the poses that arrive during each trial into its
+`mocap.npz`.
 
-| client | why not |
-|---|---|
-| The official SDK's `PythonSample/NatNetClient.py` | Copies of it bind the multicast socket to the interface IP, which on Linux often delivers only data descriptions and no frames. It works over **unicast**, so keep it as the fallback. |
-| `motioncapture` (libmotioncapture) | Its Python binding exposes no timestamps or latency |
-| `optitrack`, `NatNetClient` 0.8.3, `mje-nz/python_natnet` | Windows-only, unmaintained since 2018, and NatNet 3 only, respectively |
+**At the lab, first:** `uv run python -m simgap.mocap.logger` listens for 5 s and prints, per body, whether it
+streams, its rate, its longest gap and how still it reads. A body that prints NOTHING is not defined, or not named as
+`configs/mocap.toml` says, in Motive, or its markers are hidden.
 
-Known gaps in `natnet` 0.3.0, from reading its code:
-- it skips the precision (PTP) timestamp fields added in NatNet 4.1, so the flags after them may be misread
-- it does not parse `HighResClockFrequency`
+**Latency.** The bridge adds a latency that NatNet's camera timestamps would have measured, and the bridge does not
+forward them. The sync move (`docs/data.md`) measures the offset between `q_mocap` and `q_enc` per session instead,
+which is what the gap decomposition needs. The rate is whatever the bridge forwards: record it from the check.
 
-Verify both against a live stream in task O2, and patch or parse around them in `simgap.mocap`.
-
-**Rate.** NatNet sends one frame per camera frame, and the stream cannot be throttled separately. Decimate on the
-client if needed. The camera rate in this lab is unknown: record it in `session.json`. 120–240 Hz is typical.
-
-**Timestamps in each frame** ([OptiTrack latency docs](https://docs.optitrack.com/developer-tools/natnet-sdk/latency-measurements)):
-- `fTimestamp`: seconds on Motive's clock
-- `CameraMidExposureTimestamp`, `CameraDataReceivedTimestamp`, `TransmitTimestamp`: host ticks, divided by
-  `HighResClockFrequency` (from the server-info packet)
-- System latency = transmit − mid-exposure, which is valid only with Ethernet cameras (mid-exposure is 0 otherwise).
-  Software latency = transmit − data-received.
-
-No Python client offers the native SDK's clock sync (`SecondsSinceHostTimestamp`). So the logger takes the kernel
-receive time and subtracts the system latency, and the sync move cross-checks the result (`docs/data.md`). A sharper
-option, if needed: fit a lower-envelope linear map from mid-exposure ticks to receive time across the session. That
-also absorbs drift between the Motive PC's and the logging PC's clocks.
-
-**Before lab time.** Test `simgap.mocap` against Motive playing back a recorded take, or a fake NatNet sender that
-replays a capture, so lab sessions are spent on data, not debugging.
+**Fallback: NatNet direct.** If the camera timestamps turn out to matter, Motive can also stream NatNet to the logging
+PC. The `natnet` 0.3.0 client stays in the `robot` extra for that. Its known gaps, from reading its code: it skips the
+NatNet 4.1 precision (PTP) timestamp fields, so the flags after them may be misread, and it does not parse
+`HighResClockFrequency`. The official SDK's `NatNetClient.py` works over unicast.
