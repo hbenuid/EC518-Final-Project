@@ -18,9 +18,8 @@ data/                                   git-ignored; the shared copy lives where
                                         split (train / test), result notes
       cmd.npz                           t_ns, joint, target_counts, speed_rpm, acc
       enc.npz                           t_ns (round-trip midpoint), rtt_ns, joint, counts
-      mocap.npz                         t_ns (kernel receive time), frame_id, motive_timestamp,
-                                        mid_exposure_ticks, data_received_ticks, transmit_ticks,
-                                        body_id, pos[3], quat[4] (x y z w), marker_error
+      mocap.npz                         t_ns (arrival time), body, pos[3], quat[4] (x y z w),
+                                        motive_timestamp, payload (the raw JSON message)
 ```
 
 Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
@@ -39,10 +38,8 @@ to Parquet only if multi-session queries get slow.
 - **Encoders**: polled reads are request/response round trips. `t_ns` is the midpoint and `rtt_ns` its duration, so
   the uncertainty is visible. With auto-reports (0x01) or SocketCAN (D7), `t_ns` is the frame's kernel receive
   timestamp. With slcan, python-can stamps `time.time()` after the USB path, which is worse but on the same clock.
-- **OptiTrack**: `t_ns` is the kernel receive time of the NatNet packet (`SO_TIMESTAMPNS` on the UDP socket). The
-  frame's camera mid-exposure and transmit ticks are logged raw. The estimated capture time is
-  `t_ns − (transmit − mid_exposure) / HighResClockFrequency`, plus a sub-ms LAN transit that is ignored
-  (`docs/mocap.md`).
+- **OptiTrack**: `t_ns` is the time the logging PC received the pose from the lab's MQTT broker (`docs/mocap.md`).
+  The bridge's latency is not in the stream, so the sync move below measures the offset between the two streams.
 - **No clock steps during a session.** chrony may slew the clock but not step it. Check with `chronyc tracking`
   before recording, and keep `makestep` limited to boot.
 - **Check every session**: each session starts with a sync move, a sharp ~10° step on base_yaw. Cross-correlating

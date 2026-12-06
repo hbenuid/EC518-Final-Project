@@ -32,6 +32,7 @@ robot = [
     "pyserial>=3.5",
     "natnet>=0.3.0",
     "robotic-arm",
+    "paho-mqtt>=2.2.0",
 ]
 
 [dependency-groups]
