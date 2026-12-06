@@ -103,43 +103,43 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 curand = [
-    { name = "nvidia-curand", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-curand", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'extra-6-simgap-cpu' or platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-6-simgap-cpu' or extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda'" },
 ]
 
 [[package]]
@@ -1161,7 +1161,8 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=9.0.2" },
-    { name = "ruff", specifier = ">=0.16.9" },
+    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "ty", specifier = ">=0.0.111" },
 ]
 
 [[package]]
@@ -1488,19 +1489,19 @@ name = "torch"
 version = "2.13.0+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
 dependencies = [
-    { name = "cuda-bindings", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "cuda-bindings", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
+    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
     { name = "filelock", marker = "extra == 'extra-6-simgap-cuda'" },
     { name = "fsspec", marker = "extra == 'extra-6-simgap-cuda'" },
     { name = "jinja2", marker = "extra == 'extra-6-simgap-cuda'" },
     { name = "networkx", marker = "extra == 'extra-6-simgap-cuda'" },
-    { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
-    { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
+    { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
     { name = "setuptools", marker = "extra == 'extra-6-simgap-cuda'" },
     { name = "sympy", marker = "extra == 'extra-6-simgap-cuda'" },
-    { name = "triton", marker = "(sys_platform == 'linux' and extra == 'extra-6-simgap-cuda') or (extra == 'extra-6-simgap-cpu' and extra == 'extra-6-simgap-cuda')" },
+    { name = "triton", marker = "(sys_platform == 'linux' or extra == 'extra-6-simgap-cpu') and extra == 'extra-6-simgap-cuda'" },
     { name = "typing-extensions", marker = "extra == 'extra-6-simgap-cuda'" },
 ]
 wheels = [

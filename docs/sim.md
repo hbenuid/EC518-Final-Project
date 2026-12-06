@@ -145,14 +145,14 @@ speed 1 RPM every (256 − acc) × 50 µs (manual V1.0.9 §9.1), rounded down so
 **Where the full arm can hold itself** (`actuator.holdable`). Each joint's gravity load must stay within 80 % of its
 cap, which leaves the rest for accelerating, and the tip at least 5 cm above the table. That holds in **68 % of the
 shoulder × elbow range** (on a 120 × 120 grid; 67.4 % on the 48 × 48 grid below). No pose needs more than the
-shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow 33°) needs 6.48 N·m, 95 % of it, so it holds but cannot
+shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow 33°) needs 6.47 N·m, 95 % of it, so it holds but cannot
 move from there. The 20 % headroom rules out forward lean with the elbow raised (past shoulder 25° only an elbow below
 9° is left), and 14 % of the range puts the tip below 5 cm. From shoulder −88° to −7°, the whole elbow range is
 usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
 
 **With the wrist free** (`all`), where the arm can hold itself depends on the wrist too. Measured over a 48 × 48
 shoulder × elbow grid and the wrist's whole range:
-- **The wrist matters little to the shoulder.** It moves the shoulder's gravity load by at most ±0.35 N·m, 5 % of the
+- **The wrist matters little to the shoulder.** It moves the shoulder's gravity load by at most ±0.36 N·m, 5 % of the
   cap. The worst pose over every wrist angle needs 6.52 N·m (96 %), against 6.48 with the wrist at 0. The elbow
   peaks at 2.11 N·m (2.06).
 - **The wrist's own loads are small.** forearm_roll and wrist_pitch carry up to 0.18 N·m, 11 % of their 1.62 N·m.

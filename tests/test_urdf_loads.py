@@ -18,7 +18,7 @@ DRIVEN = {
     "shoulder_pitch": (-120.0, 67.0),
     "elbow_pitch": (-47.0, 144.0),
     "forearm_roll": (-166.0, 166.0),
-    "wrist_pitch": (-150.0, 38.0),
+    "wrist_pitch": (-150.0, 36.5),
     "wrist_roll": (-166.0, 166.0),
 }
 JAW_TRAVEL = 0.0105  # m, each jaw either way

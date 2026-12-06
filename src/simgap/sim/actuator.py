@@ -126,7 +126,7 @@ def holdable(
 
     free: joints whose angle must not matter, such as `constants.WRIST` when a policy moves the wrist. The pose then
     holds only if it holds at every combination of FREE_GRID angles across each free joint's range. On "all", the
-    wrist moves the shoulder's load by up to 0.35 N*m and swings the tip, so with the wrist free the arm holds in 64 %
+    wrist moves the shoulder's load by up to 0.36 N*m and swings the tip, so with the wrist free the arm holds in 64 %
     of shoulder x elbow, against 67 % with the wrist at 0 (docs/sim.md).
 
     data is left at the last pose checked, at rest: with nothing free, the pose q.
