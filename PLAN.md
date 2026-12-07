@@ -154,6 +154,13 @@ lists what it blocks.
       - Tests on the package's fake bus.
       - The adapter per D7.
       - No MKS frame is built here. A protocol fix goes to robotic-arm (D9).
+- [x] R1b The homed check (`AGENTS.md`, the user's rule, Dec 6): before any run that drives a joint, refuse unless
+      it is homed. Nothing here ever sends 0x90, 0x91 or 0x92. 0x3B could not tell: its homing byte exists only
+      since firmware V1.0.7, and shoulder_pitch and elbow_pitch run V1.0.6 (robotic-arm `cad/docs/open_issues.md`).
+      The manual does not say whether a later 0x92 clears its "success", and the dashboard sends 0x92 to every board
+      it sees come on. Done Dec 6 with robotic-arm PR #219, pinned at `732ce27`: `Arm.check_homing()` refuses unless
+      the user homed all six joints in the dashboard and nothing moved since, and `Arm` moves nothing until it
+      passes. `simgap.robot.connect` calls it before any motion and saves the homing on the way out.
 - [ ] R2 E0 on base_yaw. *Blocks M3's design and R3.*
       - Firmware version (0x40: V1.0.9 for auto-report), CAN id, reduction, sign.
       - Round-trip time and polling rate, for 1 and 3 motors. Also the driver's auto-report mode (0x01) and 1 Mbit/s.
@@ -247,6 +254,11 @@ lists what it blocks.
       - Check that the unit's pulse range covers ±84° at the pinion (±10.5 mm per jaw). 1–2 ms pulses commonly give
         only about 120°.
       - It has no position feedback, so log the command, plus a jaw marker if the jaw's state matters.
+- [x] O7 `simgap.mocap.view` (Dec 6): the arm where OptiTrack tracks it, live or replayed, beside the encoder ghost
+      (live: the dashboard's UDP angle stream). Registered from the balls: Motive's definitions over NatNet against
+      `markers.json`, no motion (`docs/mocap.md`). Run live at the lab Dec 6. It found the real gripper about 171°
+      round from where the URDF and the dashboard put it at wrist_roll 0 (the user confirmed OptiTrack's is right).
+      The fix is robotic-arm's, passed on Dec 6; re-check in the viewer after it.
 - [ ] O6 Markers for a driven wrist. Probably none new: elbow_pitch and forearm_roll split from upper_arm → forearm,
       and wrist_pitch and wrist_roll from forearm → tip, each pair perpendicular (`docs/mocap.md`). Re-check the forearm
       balls' clearance over forearm_roll first: F2 and F3 come within 1–2.5 mm of `elbow_link` parts.
@@ -267,7 +279,7 @@ lists what it blocks.
 | D3 | Final report and presentation requirements: length, format, presentation date and length | Get them from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | Nov 20 |
 | D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
 | D5 | OptiTrack session dates | Two in week 2 (base_yaw: Nov 23 or 24, and Nov 28 or 29) and two in week 3 (Dec 1–2 for shoulder and elbow E1, Dec 3–4 for reaching) | Nov 19 |
-| D6 | Where the marker-mount CAD lives | **Decided Dec 6: no mount CAD.** The balls are glued straight onto the links, so they are part of the arm: their spots live in robotic-arm, `cad/robot/markers.json` beside the URDF, which its dashboard's Twin draws, and this repo reads it through the submodule (pinned at `898194f`). This repo keeps only the Motive side: the body names and topics in `configs/mocap.toml`. Replaces the proposal to keep mount CAD here under `hardware/marker_mounts/`. | ~~O1~~ done |
+| D6 | Where the marker-mount CAD lives | **Decided Dec 6: no mount CAD.** The balls are glued straight onto the links, so they are part of the arm: their spots live in robotic-arm, `cad/robot/markers.json` beside the URDF, which its dashboard's Twin draws, and this repo reads it through the submodule. This repo keeps only the Motive side: the body names and topics in `configs/mocap.toml`. Replaces the proposal to keep mount CAD here under `hardware/marker_mounts/`. | ~~O1~~ done |
 | D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: the reflash only. Since R0 the package takes the interface as a parameter, and its launcher skips the serial-port search under `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
 | D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |

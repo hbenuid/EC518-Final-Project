@@ -7,8 +7,9 @@ host = "rasticvm.internal"
 port = 1883
 
 # Our rigid bodies (docs/mocap.md "Rigid bodies") and the topic each arrives on: rb/<its Motive name>. The lab is shared,
-# so the Motive names carry an arm_ prefix. Name the bodies exactly so in Motive. Chosen Dec 6, with the balls glued on
-# (robotic-arm cad/robot/markers.json): no shoulder_link or elbow_link body; the forearm reads the elbow.
+# so the Motive names carry an arm_ prefix. Chosen Dec 6, with the balls glued on (robotic-arm cad/robot/markers.json):
+# no shoulder_link or elbow_link body; the forearm reads the elbow. Named so in Motive, all four enabled (its Assets
+# pane, Dec 6).
 [bodies]
 base = "rb/arm_base"            # B1-B5, base_link
 upper_arm = "rb/arm_upper_arm"  # U1-U3, upper_arm_link

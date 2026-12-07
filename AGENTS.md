@@ -15,10 +15,11 @@ loading.
 ## Map
 
 - `docs/hardware.md`: the arm (joints, reductions, encoders, CAN, the limits that shape the experiments)
+- `docs/robotic_arm.md`: using robotic-arm from here: its package, the arm's files, arm vs URDF angles, the bus
 - `docs/sim.md`: the Playground 1.0.1 stack, the arm's scene, the environments, randomization, sysid, and what the
   setup spike measured
 - `docs/methods.md`: what is implemented of DR, ASAP and reality shaping, and how it departs from the papers
-- `docs/mocap.md`: OptiTrack markers, rigid bodies, NatNet, joint angles from poses
+- `docs/mocap.md`: OptiTrack markers, rigid bodies, joint angles from poses, streaming, and the arm viewer
 - `docs/data.md`: the trial log format, the one clock, the splits
 - `docs/experiments.md`: protocols E0–E2, metrics, which question each answers
 - `docs/scc.md`: training on BU SCC
@@ -40,6 +41,18 @@ loading.
 - Before a PR: `uv run ruff check` clean, `uv run pytest` green.
 
 ## The robotic-arm submodule
+
+robotic-arm is the arm itself, and this repo is the course project that uses it. This repo depends on robotic-arm,
+never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user Dec 6.
+- **robotic-arm owns** the CAD (every part, the assembly), the robot description (`cad/robot/arm.urdf`, its meshes,
+  and `cad/robot/markers.json`, the tracker balls glued on the arm), the motor software (the `robotic_arm` package,
+  and the dashboard with its Twin) and the firmware.
+- **This repo owns** the MuJoCo sim built from that URDF, the actuator model, the trained policies, the experiments,
+  all the OptiTrack work (Motive bodies, streaming, logging, calibration, checking the balls against Motive) and the
+  report.
+- **Changes flow one way.** A change to the arm (a part, a setting, a ball's spot) is made in robotic-arm, as a branch
+  and a PR into its `main`, and comes in here with a pin bump. That holds when this repo finds the error, too: if
+  Motive puts a ball 3 mm off, the fix to `markers.json` is a robotic-arm PR, made from a robotic-arm session.
 
 - `third_party/robotic-arm` is [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at a commit. Clone with
   `git clone --recurse-submodules`, or run `git submodule update --init` after a plain clone.
@@ -80,6 +93,11 @@ loading.
   - has a `--dry-run` that prints the frames instead of sending them
   - on Ctrl+C or on any exception, sends 0xF7 emergency stop to every mapped CAN motor and cuts the gripper's PWM
 - New motion code moves one joint, slowly, first.
+- **Homing and zeroing are the user's alone**, from robotic-arm's dashboard (the user's rule, Dec 6). No program here
+  sends 0x90 (home parameters), 0x91 (go home) or 0x92 (set zero); `robotic_arm`'s `Arm` refuses them. Nothing moves
+  until the user homed all six joints in the dashboard and that homing holds: `simgap.robot.connect` calls
+  `Arm.check_homing()` before any motion and writes the encoders' last readings back on the way out
+  (`docs/robotic_arm.md`). A dry run homes its simulated boards in a record of its own, never the user's.
 
 ## Data
 

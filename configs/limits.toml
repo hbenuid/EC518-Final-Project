@@ -35,7 +35,7 @@ max_accel_mm_s2 = 200.0
 # to move a joint without an entry here, and robotic_arm checks the arm's saved limits (arm_settings.json) on top.
 # Chosen Dec 5 inside both the arm's saved limits and the URDF's range under the Twin's map (arm_settings.json
 # urdf_offset_deg / urdf_direction), so the sim can replay every trial; 5 deg in from the tighter end. The map at
-# robotic-arm 898194f: shoulder URDF = -134.41 - arm, elbow URDF = 89.41 - arm. The shoulder's preset (0, upper arm level
+# robotic-arm 898194f (unchanged at 732ce27): shoulder URDF = -134.41 - arm, elbow URDF = 89.41 - arm. The shoulder's preset (0, upper arm level
 # over the base's back) is URDF -134.41, past the URDF's -120: the box starts at -19.5. Dec 6: the shoulder's home was
 # re-set on the arm (home_deg -1.41 -> -3.40, offset -132.42 -> -134.41), so the same physical pose now reads 1.99 deg
 # lower; the box's upper end moved -17.5 -> -19.5 to stay at the same physical place (URDF -114.9). Its lower end
