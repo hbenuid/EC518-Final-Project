@@ -254,6 +254,10 @@ lists what it blocks.
       - Check that the unit's pulse range covers ±84° at the pinion (±10.5 mm per jaw). 1–2 ms pulses commonly give
         only about 120°.
       - It has no position feedback, so log the command, plus a jaw marker if the jaw's state matters.
+- [x] O7 `simgap.mocap.view` (Dec 6): the arm where OptiTrack tracks it, live or replayed, beside the encoder ghost
+      (live: the dashboard's UDP angle stream). Registered from the balls: Motive's definitions over NatNet against
+      `markers.json`, no motion (`docs/mocap.md`). Run live at the lab Dec 6. Open: wrist_roll reads about 170° from
+      OptiTrack where the dashboard reads 0.
 - [ ] O6 Markers for a driven wrist. Probably none new: elbow_pitch and forearm_roll split from upper_arm → forearm,
       and wrist_pitch and wrist_roll from forearm → tip, each pair perpendicular (`docs/mocap.md`). Re-check the forearm
       balls' clearance over forearm_roll first: F2 and F3 come within 1–2.5 mm of `elbow_link` parts.

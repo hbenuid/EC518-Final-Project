@@ -86,6 +86,49 @@ taken from the file. Either way works: when defining `arm_tip` in Motive, put a 
 fingertips, set the body's pivot to it, and remove it; or fit the offset by least squares over the sweeps from the base
 frame and the encoder angles.
 
+## The viewer: where OptiTrack puts the arm
+
+`simgap.mocap.view` draws the arm where OptiTrack tracks it, beside the arm the encoders describe.
+
+```
+uv run python -m simgap.mocap.view register --natnet                   # from the balls: no motion
+uv run mjpython -m simgap.mocap.view live --registration runs/mocap/<date>_natnet/registration.json
+uv run mjpython -m simgap.mocap.view replay --session data/<session> --trial <trial> [--speed 2] [--loop]
+```
+
+On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
+
+- **The registration** finds where each Motive body sits on its link (`simgap.mocap.register`). Three ways:
+  - `--natnet`, the usual one: each body's balls as Motive defines them (`simgap.mocap.natnet`), matched to their
+    spots in `markers.json`. Every labelling is tried; the closest fit wins, and the next one shows how unambiguous it
+    was. No motion. It is as good as the spots, a few mm. Motive's raw definitions are kept beside it.
+  - `--session`: a session's base_yaw and shoulder sweep trials (`simgap.record.e1 run ... --only sweep`), each pose
+    beside the encoder angle of its moment: the robot-world/hand-eye problem, solved in closed form (Shah 2013). The
+    sweeps go there and back, so the stream's lag behind the encoder pulls both ways and cancels.
+  - `--snapshots`: still poses kept by `snap`, each with the angles the dashboard shows, typed in (the preset,
+    base_yaw moved, the shoulder moved). The same solve.
+
+  It is written to `runs/mocap/<name>/registration.json`, with how well it fits. It holds while Motive's body
+  definitions and the glued balls do: re-register after either changes.
+- **Checking the balls.** `register --natnet` prints how far each ball's `markers.json` spot is from where Motive
+  measures it, given the best fit. Dec 6: base 1.8 mm RMS, upper arm 1.6, forearm 4.2 (F3 5.4), gripper 2.5; the
+  next-best labellings were 42, 13, 11 and 16 mm, so each match is unambiguous. A correction to a spot is a
+  robotic-arm PR (`AGENTS.md`).
+- **Orange links** sit where their Motive body puts them: base, upper arm, forearm, gripper. The turret, elbow block
+  and wrist are drawn from the joint angles read off the tracked links, in a paler tone. White spheres are the balls
+  at their `markers.json` spots, so a ball Motive sees elsewhere stands out.
+- **The blue ghost** is the arm at its encoder angles. In replay these are the trial's encoder, the hold pose and the
+  preset. Live, they are the angles robotic-arm's dashboard sends one way over UDP to `127.0.0.1:8766`, 20 times a
+  second (`docs/robotic_arm.md`), for the joints it shows and counts from your homing. A joint it doesn't give stands
+  where OptiTrack puts it. The line under the title says whether the angles arrive.
+- **The text** gives each joint's angle from the encoder and from OptiTrack, in the arm's own degrees. It also gives
+  each tracked pair's off-axis residual, each tracked link's gap from the ghost at its far end (mm, deg), and how far
+  the base has moved since the first frame.
+- **Open, Dec 6:** at rest near the preset, OptiTrack read wrist_roll at about 170° where the dashboard read 0: the
+  gripper balls' spots are mirrored in `markers.json`, or the gripper is mounted half a turn from the CAD. The other
+  joints are not yet compared with the dashboard at one moment. base_link's Z leans 1.6° from Motive's up (the table,
+  or Motive's ground plane).
+
 ## Each session
 
 1. Motive calibration (wanding) and ground plane. Record the calibration's mean error.
@@ -100,26 +143,32 @@ frame and the encoder angles.
 
 ## Streaming (MQTT, the RASTIC lab)
 
-The lab's Motive publishes each rigid body to the lab's MQTT broker (`rasticvm.internal:1883`, reachable only on the
-lab network), one topic per body, `rb/<Motive name>`, as JSON: `pos` [x, y, z] in metres, `rot` [qx, qy, qz, qw], and a
-`metadata` block with at least `motive_timestamp`, in Motive's frame (Y up). The mpc-quadrotor-landing project flew a
-Crazyflie on this stream. The broker, and the topic each of our bodies arrives on, are in `configs/mocap.toml`; the
-bodies carry an `arm_` prefix in Motive because the lab is shared.
+Motive (3.4.1.1, on `172.16.0.27`) streams NatNet 4.2 over unicast. A relay on the lab's server (`rasticvm.internal`,
+`172.16.0.100`) is its NatNet client and republishes each rigid body to the lab's MQTT broker there (port 1883,
+reachable only on the lab network), one topic per body, `rb/<Motive name>`, as JSON: `pos` [x, y, z] in metres, `rot`
+[qx, qy, qz, qw], in Motive's frame (Y up), and a `metadata` block: `tracking_error`, `frame_number`,
+`camera_mid_exposure_ns`, `data_received_ns`, `transmit_ns` and `motive_timestamp`. The individual balls are not
+relayed. The relay reports its own health on `mocap/health/*` (its config, frame rate, jitter, dropped frames). The
+mpc-quadrotor-landing project flew a Crazyflie on this stream. The broker, and the topic each of our bodies arrives on,
+are in `configs/mocap.toml`; the bodies carry an `arm_` prefix in Motive because the lab is shared.
 
 `simgap.mocap.logger` subscribes with paho-mqtt (the `robot` extra), stamps each message with `time.time_ns()` as it
-arrives, the clock the encoders use (`docs/data.md`), and keeps the raw payload beside the parsed pose, so a metadata
-field found later is not lost. `simgap.record.e1` records the poses that arrive during each trial into its
-`mocap.npz`.
+arrives, the clock the encoders use (`docs/data.md`), and keeps the raw payload beside the parsed pose, so the metadata
+is not lost. `simgap.record.e1` records the poses that arrive during each trial into its `mocap.npz`.
 
 **At the lab, first:** `uv run python -m simgap.mocap.logger` listens for 5 s and prints, per body, whether it
 streams, its rate, its longest gap and how still it reads. A body that prints NOTHING is not defined, or not named as
-`configs/mocap.toml` says, in Motive, or its markers are hidden.
+`configs/mocap.toml` says, in Motive, or its markers are hidden. "Cannot reach the MQTT broker" means this computer is
+not on the lab network. Dec 6, the arm at rest: all four bodies at 120 Hz, position scatter ≤ 0.06 mm, one 116 ms gap
+shared by all four (the relay; its health topic reported 27 frames dropped in 5 s).
 
-**Latency.** The bridge adds a latency that NatNet's camera timestamps would have measured, and the bridge does not
-forward them. The sync move (`docs/data.md`) measures the offset between `q_mocap` and `q_enc` per session instead,
-which is what the gap decomposition needs. The rate is whatever the bridge forwards: record it from the check.
+**Latency.** The relay forwards Motive's own clock (`camera_mid_exposure_ns`, `data_received_ns`, `transmit_ns`,
+`motive_timestamp`) beside our arrival stamp, so the relay's latency can be read per message once Motive's clock is tied
+to ours. The sync move (`docs/data.md`) measures the offset between `q_mocap` and `q_enc` per session either way, which
+is what the gap decomposition needs.
 
-**Fallback: NatNet direct.** If the camera timestamps turn out to matter, Motive can also stream NatNet to the logging
-PC. The `natnet` 0.3.0 client stays in the `robot` extra for that. Its known gaps, from reading its code: it skips the
-NatNet 4.1 precision (PTP) timestamp fields, so the flags after them may be misread, and it does not parse
-`HighResClockFrequency`. The official SDK's `NatNetClient.py` works over unicast.
+**NatNet direct, for the balls.** `simgap.mocap.natnet` asks Motive once over unicast (NAT_CONNECT, then
+NAT_REQUEST_MODELDEF on port 1510) for its model definitions, which hold every body's balls in the body's own frame, and
+says goodbye; it never takes frames. NatNet 4.2 adds a quaternion after each rigid body's offset, which older readers
+(and the `natnet` 0.3.0 client) don't skip. Motive also answers in other clients' layouts (the relay's, with no size per
+data set); a reply that doesn't read as 4.2 is passed over and asked for again.

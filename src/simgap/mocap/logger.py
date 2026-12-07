@@ -78,6 +78,11 @@ class Recorder:
                 self._rows.append((t_ns, name, pos, rot, stamp, payload.decode() if isinstance(payload, bytes)
                                    else payload))
 
+    def latest(self) -> dict[str, tuple[int, list[float], list[float]]]:
+        """Each body's last pose: (arrival t_ns, pos, quat x y z w)."""
+        with self._lock:
+            return dict(self.last)
+
     def begin(self) -> None:
         with self._lock:
             self._rows = []
@@ -117,7 +122,11 @@ class MocapLogger(Recorder):
             self.connected.set()
 
     def __enter__(self) -> Self:
-        self.client.connect(self.host, self.port)
+        try:
+            self.client.connect(self.host, self.port)
+        except OSError as e:   # the name not resolving, or nothing listening: off the lab network, usually
+            raise ConnectionError(f"cannot reach the MQTT broker {self.host}:{self.port} ({e}): is this computer on "
+                                  "the lab network? (configs/mocap.toml)") from e
         self.client.loop_start()
         if not self.connected.wait(5.0):
             self.client.loop_stop()
