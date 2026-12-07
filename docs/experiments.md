@@ -90,6 +90,14 @@ reached all at once and held ("hops"), then 60 s of a smooth random path per joi
 each twice; seed 5 is test. The whole box, and 10° past it, is checked in sim first, so any path inside it is safe
 whatever each joint's timing. About 22 min.
 
+**Every joint at once** (the user's call, Dec 7): the same with forearm_roll, wrist_pitch and wrist_roll free too, at
+the dashboard's 30 °/s and ramp, in a box that keeps base_yaw within ±45°, the shoulder −100..−65°, the elbow
+−10..40°, forearm_roll ±60°, wrist_pitch −60..20° and wrist_roll ±70°. Three choices: hops only (`every-hops`), wander
+only (`every-wander`), or both (`every`, about 21 min). Six joints are too many for a grid, so the box is checked at
+every corner and 1500 seeded random poses, 10° past each side. The gripper's gap to the forearm is measured on the
+meshes' surfaces (`simgap.sim.clearance`): 11–14 mm over the wrist's range, under 1 cm only with wrist_roll at +100°
+or more, hence its ±70°.
+
 Outputs: the `e_total` / `e_motor` / `e_drive` table per joint and trajectory, and plots of `q_sim`, `q_enc` and
 `q_mocap` overlaid. `q_sim` comes from the recording alone (`simgap.record.replay`, `docs/data.md`).
 

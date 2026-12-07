@@ -39,20 +39,31 @@ from simgap.robot import arm as robot
 from simgap.sim import clearance
 
 DRIVEN = ("base_yaw", "shoulder_pitch", "elbow_pitch")
-CHOICES = (*DRIVEN, "all")
+EVERY = ("every", "every-hops", "every-wander")   # all six joints at once: hops and wander, or one of them
+CHOICES = (*DRIVEN, "all", *EVERY)
 SETTLE_S = 0.5      # a move into position, after it stops: the recorder waits for the joint to read still
 FRAME_DT = 0.02     # the preview's time step
 
 
 def sessions_for(arm=None) -> dict[str, robot.Session]:
-    return {j: robot.session(j, arm) for j in DRIVEN}
+    """Every arm joint's limits, speed and ramp, from the dashboard: the wrist's too, which the every-joint set moves."""
+    return {j: robot.session(j, arm) for j in safety.ARM_JOINTS}
+
+
+def moving_for(what: str) -> tuple[str, ...]:
+    """The joints a selection moves: all six for the every-joint set, the driven three otherwise."""
+    return safety.ARM_JOINTS if what in EVERY else DRIVEN
 
 
 def trials_for(joint: str, hold: str | None, sessions: dict[str, robot.Session], cfg: dict) -> list[T.Trial]:
-    """A joint's E1 trials, or with joint "all" the all-joints set."""
-    if joint == "all":
-        return T.plan_all({j: s.speed_dps for j, s in sessions.items()},
-                          {j: s.accel_dps2 for j, s in sessions.items()}, {j: s.box for j, s in sessions.items()}, cfg)
+    """A joint's E1 trials; with "all" the all-joints set (the three driven joints at once); with "every" the
+    every-joint set (all six), or "every-hops" / "every-wander" for one kind of it."""
+    if joint == "all" or joint in EVERY:
+        section = "all" if joint == "all" else "every"
+        kinds = (joint.split("-")[1],) if "-" in joint else ("hops", "wander")
+        moved = {j: s for j, s in sessions.items() if j in cfg[section]["box"]}
+        return T.plan_all({j: s.speed_dps for j, s in moved.items()}, {j: s.accel_dps2 for j, s in moved.items()},
+                          {j: s.box for j, s in moved.items()}, cfg, section, kinds)
     s = sessions[joint]
     return T.plan(joint, s.speed_dps, s.accel_dps2, s.box, cfg, hold)
 
@@ -223,7 +234,7 @@ def cmd_plan(args, cfg: dict) -> None:
     trials = pick(trials_for(args.joint, args.hold, sessions, cfg), args.only)
     print("The dashboard's settings, which every move keeps:\n" + caps_line(sessions))
     print(f"Checking {len(trials)} trials in sim, from the preset ...")
-    checked = safety.route(trials, {}, safety.Checker(sessions))
+    checked = safety.route(trials, {}, safety.Checker(sessions, moving=moving_for(args.joint)))
     print("\n".join(route_lines(checked, sessions)))
 
 
@@ -244,7 +255,7 @@ def record(args, cfg: dict, trials: list[T.Trial]) -> None:
         start = {j: read[j].deg for j in safety.ARM_JOINTS}
         print("The arm stands at " + ", ".join(f"{j} {d:.1f}" for j, d in start.items()))
         print("Checking the route in sim, from there ...")
-        checked = safety.route(todo, start, safety.Checker(sessions))
+        checked = safety.route(todo, start, safety.Checker(sessions, moving=moving_for(getattr(args, "joint", ""))))
         print("\n".join(route_lines(checked, sessions)))
         if checked.problems:
             raise SystemExit("nothing moved")

@@ -49,7 +49,7 @@ from simgap.robot import arm as robot
 REPO = Path(__file__).resolve().parents[3]
 WIDTH, HEIGHT = 720, 520
 FPS = 30
-WHAT = ("base_yaw", "shoulder_pitch", "elbow_pitch", "all", "sync", "rest")
+WHAT = ("base_yaw", "shoulder_pitch", "elbow_pitch", "all", "every", "every-hops", "every-wander", "sync", "rest")
 SPEEDS = ("1x", "5x", "10x", "30x", "100x")
 PLAN_RGBA = (0.45, 0.6, 0.9, 1.0)
 BAD_RGBA = (0.9, 0.15, 0.1, 1.0)
@@ -144,12 +144,12 @@ class Plan:
 
 
 class App:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, what: str = "base_yaw"):
         self.root = root
         root.title("simgap: preview and record")
         self.cfg = T.load()
         self.sessions = e1.sessions_for()
-        self.checker: safety.Checker | None = None     # built in the first check (it compiles models)
+        self.checkers: dict[tuple[str, ...], safety.Checker] = {}   # by the joints moved; built when first needed
         from robotic_arm.settings import load
 
         self.settings = load()                           # the dashboard's saved settings (its URDF map)
@@ -175,6 +175,7 @@ class App:
         self.frame: np.ndarray | None = None
 
         self._build_scene()
+        self.open_on = what
         self._build_ui()
         root.bind("<Escape>", lambda _e: self.on_stop())
         root.bind("<space>", lambda _e: self.toggle_play())
@@ -228,7 +229,7 @@ class App:
         top.pack(fill="x")
         ttk.Label(top, text="Record").pack(side="left")
         self.what = ttk.Combobox(top, values=WHAT, width=15, state="readonly")
-        self.what.set("base_yaw")
+        self.what.set(self.open_on)
         self.what.pack(side="left", padx=4)
         self.what.bind("<<ComboboxSelected>>", lambda _e: self._holds())
         ttk.Label(top, text="hold").pack(side="left")
@@ -350,19 +351,19 @@ class App:
         self.busy = True
         self._controls(False)
         self.playing = False
-        self.set_status(f"checking {what} in sim ..." + (" (the all-joints box takes about 30 s)" if what == "all"
-                                                         else ""))
+        self.set_status(f"checking {what} in sim ..." + (" (a whole box: about 30 s for all, a minute or two for every)"
+                                                         if what == "all" or what in e1.EVERY else ""))
 
         def work() -> None:
             try:
-                if self.checker is None:
-                    self.checker = safety.Checker(self.sessions)
+                checker = self.checker_for(what)
+                if self.near is None:
                     from simgap.sim.clearance import Clearance
 
-                    self.near = Clearance(moving=e1.DRIVEN, slack_deg=0.0)
+                    self.near = Clearance(moving=safety.ARM_JOINTS, slack_deg=0.0)
                 trials = self.trials(what, hold, session_dir)
                 todo = [t for t in trials if not recorder.done(session_dir / t.name)]
-                checked = safety.route(todo, {}, self.checker)
+                checked = safety.route(todo, {}, checker)
                 self.q.put(("plan", Plan(what, checked, self.sessions, len(trials) - len(todo))))
             except Exception as e:  # noqa: BLE001 - any failure is shown in the window, never lost in a thread
                 self.q.put(("error", f"check failed: {e!r}"))
@@ -445,11 +446,19 @@ class App:
         if self.registration is not None and self.mocap_on.get() and not dry:
             self.tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
         trials = self.trials(what, hold, session_dir)
-        self.worker = threading.Thread(target=self._run, args=(trials, session_dir, dry, self.mocap_on.get() and not dry),
+        self.worker = threading.Thread(target=self._run, args=(trials, session_dir, dry, self.mocap_on.get() and not dry,
+                                                               what),
                                        daemon=True)
         self.worker.start()
 
-    def _run(self, trials: list[T.Trial], session_dir: Path, dry: bool, with_mocap: bool) -> None:
+    def checker_for(self, what: str) -> safety.Checker:
+        """The route checker for the joints `what` moves, built once (it compiles models)."""
+        moving = e1.moving_for(what)
+        if moving not in self.checkers:
+            self.checkers[moving] = safety.Checker(self.sessions, moving=moving)
+        return self.checkers[moving]
+
+    def _run(self, trials: list[T.Trial], session_dir: Path, dry: bool, with_mocap: bool, what: str) -> None:
         post = self.q.put
         say = lambda text: post(("say", text))   # noqa: E731
         try:
@@ -476,7 +485,7 @@ class App:
                 elif not dry:
                     say("warning: OptiTrack is off, so the encoders were not checked against it")
                 post(("status", "checking the route from where the arm stands ..."))
-                checker = self.checker if self.checker is not None else safety.Checker(sessions)
+                checker = self.checker_for(what)
                 checked = safety.route(todo, self.live_enc, checker)
                 post(("plan_live", Plan("run", checked, sessions, len(trials) - len(todo))))
                 if checked.problems:
@@ -741,8 +750,13 @@ def _clock(seconds: float) -> str:
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--record", choices=WHAT, default="base_yaw", help="what the window opens on (default base_yaw)")
+    args = parser.parse_args()
     root = tk.Tk()
-    App(root)
+    App(root, args.record)
     root.mainloop()
 
 
