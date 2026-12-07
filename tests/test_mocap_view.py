@@ -229,3 +229,23 @@ def test_arm_degrees_wrap_where_a_map_passes_half_a_turn():
     assert V.arm_deg("wrist_roll", math.radians(-179.0), urdf_map) == pytest.approx(2.1)
     assert V.arm_deg("wrist_roll", math.radians(170.0), urdf_map) == pytest.approx(-8.9)
     assert V.wrap_deg(180.0) == 180.0 and V.wrap_deg(-180.0) == 180.0 and V.wrap_deg(190.0) == pytest.approx(-170.0)
+
+
+def test_disagreements_name_the_joints_the_encoders_got_wrong():
+    """Before a run the window checks the encoders against OptiTrack: a board whose count restarted reads its home
+    angle wherever the joint stands (Dec 7). Only the joints between two tracked links are checked."""
+    import math
+
+    from simgap.mocap import view as V
+
+    links = ("base_link", "upper_arm_link", "forearm_link", "wrist_roll_link")
+    q_mocap = {j: 0.0 for j in V.R.ARM_JOINTS}
+    urdf_map = {j: (0.0, 1.0) for j in V.R.ARM_JOINTS}
+    enc = {j: 0.0 for j in V.R.ARM_JOINTS} | {"wrist_pitch": -85.0, "base_yaw": 5.0}
+    v = V.View(links={}, tracked=set(links), q_mocap=q_mocap, q_enc=None, off_axis_deg={})
+    problems, unchecked = V.disagreements(v, enc, urdf_map)
+    assert len(problems) == 1 and problems[0].startswith("wrist_pitch") and unchecked == []
+    v = V.View(links={}, tracked=set(links) - {"upper_arm_link"}, q_mocap=q_mocap, q_enc=None, off_axis_deg={})
+    _, unchecked = V.disagreements(v, enc | {"wrist_pitch": 0.0}, urdf_map)
+    assert set(unchecked) == {"base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll"}
+    assert math.isclose(V.AGREE_DEG, 15.0)

@@ -92,6 +92,9 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
     board ramp, never faster or steeper (the user's call, Dec 7: `simgap.robot.arm`)
   - checks every pose its run will pass through in sim before anything moves, and moves nothing if one fails: the
     table, the arm itself, the torque (`simgap.record.safety`)
+  - with OptiTrack streaming, checks the encoders against it before anything moves, and moves nothing if a driven
+    joint is more than 15° off or not seen: a motor power cut restarts the boards' counts and the homing check can
+    still pass (`docs/robotic_arm.md`)
   - has a `--dry-run` that prints the frames instead of sending them
   - on Ctrl+C, the recording window's STOP, or any exception, sends 0xF7 emergency stop to every mapped CAN motor and
     cuts the gripper's PWM

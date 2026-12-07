@@ -11,7 +11,9 @@ arm as the encoders and OptiTrack see it, with a STOP.
   where a part comes too close.
 - **Run on arm and record**: closes nothing for you. Close robotic-arm's dashboard first: only one program may use
   the CAN adapter, and the window refuses to connect while another has it. It reads where the arm stands, checks the
-  route again from there, and asks before anything moves. Then the view shows the arm at its encoder angles (blue)
+  encoders against OptiTrack (every joint within 15 deg, the three driven joints always among those checked: a power
+  cut restarts the boards' counts without the homing check noticing), checks the route again from there, and asks
+  before anything moves. Then the view shows the arm at its encoder angles (blue)
   and where OptiTrack tracks it (orange, through the newest registration in runs/mocap), with both angles beside it.
 - **Video**: while each trial records, the view (both arms, with the trial, the time and every joint's encoder and
   OptiTrack angle written on it) is saved to `<session>/videos/<trial>.mp4`, at FPS frames a second of real time.
@@ -466,6 +468,10 @@ class App:
                     from simgap.mocap.logger import MocapLogger
 
                     self.logger = MocapLogger().__enter__()
+                    if not self._encoders_agree_with_optitrack(say):
+                        return
+                elif not dry:
+                    say("warning: OptiTrack is off, so the encoders were not checked against it")
                 post(("status", "checking the route from where the arm stands ..."))
                 checker = self.checker if self.checker is not None else safety.Checker(sessions)
                 checked = safety.route(todo, self.live_enc, checker)
@@ -509,6 +515,42 @@ class App:
                 self.logger.__exit__(None, None, None)
                 self.logger = None
             post(("ended",))
+
+    def _encoders_agree_with_optitrack(self, say) -> bool:
+        """Before anything moves: the encoder angles against OptiTrack's (V.disagreements). False, with the reason
+        said, if they disagree, or if OptiTrack shows no base within 3 s."""
+        if self.registration is None:
+            say("warning: no OptiTrack registration, so the encoders were not checked against OptiTrack")
+            return True
+        deadline = time.monotonic() + 3.0
+        bodies: dict = {}
+        while time.monotonic() < deadline:
+            now = time.time_ns()
+            bodies = {b: R.pose(p, q) for b, (t_ns, p, q) in self.logger.latest().items()
+                      if now - t_ns < V.STALE_S * 1e9}
+            if "base" in bodies and len(bodies) == len(R.BODIES):
+                break
+            time.sleep(0.1)
+        if "base" not in bodies:
+            say("OptiTrack shows no base body: nothing moved. Untick OptiTrack to run without it.")
+            return False
+        tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
+        v = tracker.step(bodies, self.urdf(self.live_enc))
+        problems, unchecked = V.disagreements(v, self.live_enc, self.urdf_map)
+        blind = [j for j in e1.DRIVEN if j in unchecked]
+        if blind:
+            missing = [b for b in R.BODIES if b not in bodies]
+            say(f"OptiTrack cannot check {', '.join(blind)}: {', '.join(missing) or 'a body'} not tracked. Nothing "
+                "moved. Get every body tracked in Motive, or untick OptiTrack to run without it.")
+            return False
+        if problems:
+            say("The encoders and OptiTrack disagree, so the motors' positions cannot be trusted: nothing moved.\n"
+                "  " + "\n  ".join(problems) + "\nHome the arm in robotic-arm's dashboard (a power cut restarts the "
+                "boards' counts), close the dashboard, and run again.")
+            return False
+        say("encoders agree with OptiTrack within "
+            f"{V.AGREE_DEG:g} deg" + (f" (not checked: {', '.join(unchecked)})" if unchecked else ""))
+        return True
 
     def on_stop(self) -> None:
         if self.running:

@@ -164,6 +164,31 @@ def text(v: View, urdf_map: dict[str, tuple[float, float]], head: str) -> tuple[
     return "\n".join(left), "\n".join(right)
 
 
+AGREE_DEG = 15.0   # the most a joint may differ, encoder vs OptiTrack, before a run: Dec 6 measured up to 7.7 (elbow)
+
+
+def disagreements(v: View, enc_deg: dict[str, float], urdf_map: dict[str, tuple[float, float]],
+                  limit_deg: float = AGREE_DEG) -> tuple[list[str], list[str]]:
+    """Where the encoders and OptiTrack disagree by more than `limit_deg`, joint by joint, for the joints OptiTrack
+    pins down: the two joints between each pair of tracked links (R.CHAINS). Returns (problems, joints not checked).
+
+    A board whose coordinate restarted (its power went off and back on) reads its home angle wherever the joint
+    stands: Dec 7, at the preset, the encoders read the elbow, forearm_roll and wrist_pitch at their home angles,
+    40-85 deg from where OptiTrack saw them, and the homing check still passed."""
+    problems, unchecked = [], []
+    for parent, child, joints in R.CHAINS:
+        tracked = parent in v.tracked and child in v.tracked
+        for j in joints:
+            if not tracked or j not in enc_deg:
+                unchecked.append(j)
+                continue
+            mocap = arm_deg(j, v.q_mocap[j], urdf_map)
+            diff = wrap_deg(mocap - enc_deg[j])
+            if abs(diff) > limit_deg:
+                problems.append(f"{j}: encoder {enc_deg[j]:.1f}, OptiTrack {mocap:.1f} ({diff:+.1f} deg)")
+    return problems, unchecked
+
+
 # ---- the scene -------------------------------------------------------------------------------------------------------
 
 

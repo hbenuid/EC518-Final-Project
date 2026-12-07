@@ -135,6 +135,15 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   and elbow's gaps are real: a home switch that trips a few degrees from the CAD's home angle would give a constant
   offset, sag under gravity a load-dependent one. E1's poses split the two. base_link's Z leans 1.6° from Motive's up
   (the table, or Motive's ground plane).
+- **The upper arm drops out at the preset, Dec 7.** With three balls it has no spare: one ball hidden or confused and
+  the body is lost, and at the preset (the upper arm level over the base's back) it vanished twice, while the
+  forearm and gripper, also three balls each, stayed. Motive's body was re-made: its layout fits `markers.json` at
+  3.7 mm RMS (U3 5.0 mm; 1.6 mm on Dec 6), registered as `runs/mocap/2026-12-07_natnet`. Two more balls are going
+  on the upper arm (a robotic-arm change to `markers.json`, then a pin bump and a re-registration here).
+- **The encoders against OptiTrack before every run.** The recording window refuses to move the arm unless every
+  joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the three driven joints among
+  them: a motor power cut restarts the boards' counts without the homing check noticing (`docs/robotic_arm.md`).
+  After re-homing, Dec 7 at the preset: wrist_pitch −0.6°, wrist_roll −10.1° (OptiTrack minus the dashboard).
 
 ## Each session
 
