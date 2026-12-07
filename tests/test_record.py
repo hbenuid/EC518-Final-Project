@@ -1,7 +1,7 @@
 """The real-arm session software, against robotic_arm's simulated boards on an in-process bus: no hardware, no network.
 
-simgap.robot (caps, safe box, e-stop), simgap.record (E1's plan, the recorder, its files) and simgap.mocap (the MQTT
-pose recorder, fed messages directly).
+simgap.robot (the dashboard's limits, speed and ramp, e-stop, the adapter guard), simgap.record (E1's plan, the route
+and its sim check, the recorder, its files, STOP) and simgap.mocap (the MQTT pose recorder, fed messages directly).
 """
 
 import json
@@ -22,7 +22,7 @@ from simgap.robot import arm as robot
 DRIVEN = ("base_yaw", "shoulder_pitch", "elbow_pitch")
 
 
-# ---- caps and the safe box -------------------------------------------------------------------------------------------
+# ---- the dashboard's limits, speed and ramp ----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("joint", "accel", "acc"), [
@@ -33,20 +33,62 @@ def test_mks_acc_matches_the_sims_table(joint, accel, acc):
     assert robot.mks_acc(accel, robot.joint_config(joint).gear_ratio) == acc
 
 
-def test_a_joint_without_a_safe_box_cannot_move():
-    limits = robot.load_limits()
-    del limits["safe_box"]["elbow_pitch"]
-    with pytest.raises(KeyError, match="safe_box"):
-        robot.session("elbow_pitch", limits=limits)
+def test_ramp_accel_inverts_mks_acc():
+    for joint in DRIVEN:
+        gear = robot.joint_config(joint).gear_ratio
+        for acc in (1, 100, 229):
+            assert robot.mks_acc(robot.ramp_accel(acc, gear), gear) == acc
 
 
-def test_session_holds_the_speed_to_the_arms_saved_limit():
+def test_a_joint_without_saved_limits_cannot_move():
+    from robotic_arm.settings import load
+
+    open_ended = load().with_joint("elbow_pitch", min_deg=None)
+    with pytest.raises(ValueError, match="no Min and Max"):
+        robot.session("elbow_pitch", settings=open_ended)
+
+
+def test_session_is_the_dashboards_limits_speed_and_ramp():
+    """Every move at the saved normal speed (never the faster Speed limit) down to a whole motor RPM, with the saved
+    ramp, inside the saved Min / Max (the user's call, Dec 7)."""
     with robot.connect(dry_run=True) as arm:
-        s = robot.session("base_yaw", arm)
-        saved = arm.joints["base_yaw"].limits().max_speed_dps
-    cap = robot.load_limits()["joint"]["max_speed_deg_s"]
-    assert s.speed_dps == min(cap, saved)
-    assert s.capped_by_arm == (saved < cap)
+        for joint in DRIVEN:
+            s = robot.session(joint, arm)
+            saved = arm.joints[joint].settings
+            j = arm.joints[joint]
+            rpm = j.dps_to_rpm(s.speed_dps)
+            assert rpm == pytest.approx(round(rpm)) and j.check_move(s.box[0], s.speed_dps)[1] == round(rpm)
+            assert min(saved.speed_dps, saved.max_speed_dps) - j.rpm_to_dps(1) < s.speed_dps
+            assert s.speed_dps <= min(saved.speed_dps, saved.max_speed_dps)
+            assert s.acc == saved.acc and s.box == saved.limits_deg()
+            assert s.accel_dps2 == pytest.approx(robot.ramp_accel(saved.acc, robot.joint_config(joint).gear_ratio))
+            assert s.limits().max_acc == saved.acc   # robotic_arm refuses a steeper ramp
+
+
+def test_port_holders_names_another_program_with_the_device_open(tmp_path):
+    """The guard that keeps the window off the adapter while the dashboard has it: lsof's view of a file another
+    process holds open."""
+    import shutil
+    import subprocess
+    import sys
+
+    if shutil.which("lsof") is None:
+        pytest.skip("no lsof")
+    path = tmp_path / "fake-tty"
+    path.write_text("")
+    child = subprocess.Popen([sys.executable, "-c", f"f = open({str(path)!r}); import time; time.sleep(30)"])
+    try:
+        for _ in range(50):
+            if robot.port_holders(str(path)):
+                break
+            import time
+
+            time.sleep(0.1)
+        assert any(f"({child.pid})" in h for h in robot.port_holders(str(path)))
+    finally:
+        child.kill()
+    with path.open():
+        assert robot.port_holders(str(path)) == []   # this process itself does not count
 
 
 # ---- E1's plan ---------------------------------------------------------------------------------------------------------
@@ -66,12 +108,14 @@ def test_every_trial_stays_in_the_safe_box_with_a_unique_name(plans):
 
 
 def test_the_split_is_the_configs(plans):
-    """[3]'s sinusoid and the held-out start angle are test; the axis sweep is neither."""
+    """The test sinusoid and the held-out start angle are test; the axis sweep is neither."""
     _, trials = plans
+    te = T.load()["sine_test"]
+    test_sine = f"sin{te['amplitude_deg']:g}-{te['period_s']:g}"
     for ts in trials.values():
         for t in ts:
             name, split = t.trajectory.name, t.trajectory.split
-            if name == "sin20-2.5" or name == "steps-s2":
+            if name == test_sine or name == "steps-s2":
                 assert split == "test", t.name
             elif name == "sweep":
                 assert split == "session"
@@ -94,37 +138,147 @@ def test_streamed_train_trajectories_stay_under_the_caps(plans):
             assert np.abs(a).max() <= T.CAP_SHARE * s.accel_dps2 * 1.05, t.name
 
 
-def test_the_test_sinusoid_is_3s():
-    traj = T.sine("base_yaw", 0.0, 20.0, 2.5, 20.0, 50.0, 1.0, "test")
-    assert traj.extent() == pytest.approx((-20.0, 20.0), abs=0.01)   # 50 Hz samples miss the exact peak
-    assert len(traj.times_s) == 20 * 50 + 1 and traj.duration_s == 22.0
+def test_the_test_sinusoid_is_one_every_joint_can_follow(plans):
+    """[3]'s 20 deg / 2.5 s needs 126 deg/s^2, past every DRIVEN joint's dashboard ramp, so the plan refuses it."""
+    sessions, _ = plans
+    cfg = T.load()
+    for joint, s in sessions.items():
+        te = cfg["sine_test"]
+        assert not T.too_fast(te["amplitude_deg"], te["period_s"], s.speed_dps, s.accel_dps2), joint
+        old = cfg | {"sine_test": te | {"amplitude_deg": 20.0, "period_s": 2.5}}
+        with pytest.raises(ValueError, match="test sinusoid"):
+            T.plan(joint, s.speed_dps, s.accel_dps2, s.box, old)
 
 
-def test_a_target_outside_the_box_refuses_the_plan():
-    t = T.Trial("x", T.steps("base_yaw", 160.0, [20.0], 1.0, 0.5, "train", "steps-s0"), "default", {}, 1)
-    with pytest.raises(ValueError, match="outside the safe box"):
+def test_steps_wait_for_the_move_to_end():
+    traj = T.steps("shoulder_pitch", -80.0, [20.0], 1.5, 1.0, "train", "steps-s0", 15.0, 22.4)
+    gaps = np.diff(traj.times_s)
+    assert gaps[0] == pytest.approx(T.move_time(20.0, 15.0, 22.4) + 1.5)
+    assert T.move_time(20.0, 15.0, 22.4) > 1.5   # the old fixed 1.5 s would not have let it arrive
+
+
+def test_a_target_outside_the_limits_refuses_the_plan():
+    t = T.Trial("x", T.steps("base_yaw", 160.0, [20.0], 1.0, 0.5, "train", "steps-s0", 15.0, 78.4), "default", {}, 1)
+    with pytest.raises(ValueError, match="outside the limits"):
         T.check([t], (-170.0, 170.0))
 
 
-def test_e1_poses_are_inside_the_urdf_and_holdable(plans):
-    """Every pose the plan visits, mapped to the URDF by the Twin's map, is one the sim can follow and the arm holds."""
+# ---- the route, checked in sim -----------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def checker(plans):
     pytest.importorskip("mujoco")
-    from simgap.record.e1 import check_in_sim
+    from simgap.record import safety
+
+    return safety.Checker(plans[0])
+
+
+def test_e1_routes_pass_the_check(plans, checker):
+    """One of each trajectory of each joint, from the preset and back: limits, URDF range, load, the table and the
+    arm itself, with 10 deg of slack."""
+    from simgap.record import safety
 
     _, trials = plans
     for ts in trials.values():
-        firsts = {t.trajectory.name.split("_")[0]: t for t in ts if t.rep == 1}   # one of each trajectory
-        assert check_in_sim(list(firsts.values()), samples=5) == []
+        firsts = list({t.trajectory.name: t for t in ts if t.rep == 1}.values())
+        checked = safety.route(firsts, {}, checker)
+        assert checked.problems == []
+        assert all(r.floor_m >= 0.05 and r.gap_m >= 0.01 for r in checked.closest.values())
 
 
-def test_the_sim_check_catches_the_preset_pose():
-    """The shoulder's preset (arm 0 deg) is URDF -134.41, past the URDF's -120: the sim cannot replay it."""
-    pytest.importorskip("mujoco")
-    from simgap.record.e1 import check_in_sim
+def test_the_route_refuses_a_trial_the_sim_cannot_replay(checker):
+    """The shoulder's preset (arm 0 deg) is URDF -134.41, past the URDF's -120: a trial there is refused."""
+    from simgap.record import safety
 
-    t = T.Trial("bad", T.rest("base_yaw", 1.0), "default", {"shoulder_pitch": 0.0, "elbow_pitch": 0.0}, 1)
-    t = T.Trial("bad", T.sync("base_yaw", 0.0, 10.0, 1.0, 0.5), "default", t.hold, 1)
-    assert check_in_sim([t])
+    t = T.Trial("bad", T.sync("base_yaw", 0.0, 10.0, 1.0, 0.5), "default", {"shoulder_pitch": 0.0, "elbow_pitch": 0.0}, 1)
+    assert any("URDF" in p for p in safety.route([t], {}, checker).problems)
+
+
+def test_the_route_refuses_a_pose_on_the_table(checker):
+    """Inside the dashboard's limits the arm can still reach the table: the shoulder pitched forward to its Max with
+    the elbow out puts the wrist below the table top and the elbow into the base."""
+    from simgap.record import safety
+
+    t = T.Trial("table", T.rest("base_yaw", 1.0), "default", {"shoulder_pitch": 14.0, "elbow_pitch": 87.0}, 1)
+    problems = safety.route([t], {}, checker).problems
+    assert any("above the table" in p for p in problems)
+
+
+def test_the_route_moves_one_joint_at_a_time_and_comes_back(checker):
+    """Each step starts where the one before left the arm, and the last move brings it back to where it started."""
+    from simgap.record import safety
+
+    t = T.Trial("s", T.sync("base_yaw", 0.0, 10.0, 1.0, 0.5), "default", {"shoulder_pitch": -80.0, "elbow_pitch": 10.0},
+                1)
+    checked = safety.route([t], {}, checker)
+    pose = {j: 0.0 for j in safety.ARM_JOINTS}
+    for step in checked.steps:
+        assert step.pose == pose
+        if isinstance(step, safety.Move):
+            pose = pose | {step.joint: step.to_deg}
+    assert pose == {j: 0.0 for j in safety.ARM_JOINTS}
+    assert sum(isinstance(step, safety.Move) for step in checked.steps) == 4   # out and back, two joints each way
+
+
+def test_a_joint_already_there_within_rounding_is_not_moved(checker):
+    """An encoder reading -0.0003 deg where the trial starts at 0 is there: no move, and the trial is not refused."""
+    from simgap.record import safety
+
+    t = T.Trial("s", T.sync("base_yaw", 0.0, 10.0, 1.0, 0.5), "default", {"shoulder_pitch": -80.0, "elbow_pitch": 10.0},
+                1)
+    checked = safety.route([t], {"base_yaw": -0.0003}, checker)
+    assert checked.problems == []
+    assert not any(isinstance(s, safety.Move) and s.joint == "base_yaw" for s in checked.steps[:3])
+
+
+def test_a_region_with_a_bad_corner_is_refused(checker):
+    good, _, _ = checker.region({"shoulder_pitch": (-85.0, -75.0), "elbow_pitch": (5.0, 15.0)}, {}, slack_deg=5.0)
+    assert good == []
+    bad, reading, _ = checker.region({"shoulder_pitch": (5.0, 14.0), "elbow_pitch": (80.0, 87.0)}, {}, slack_deg=0.0)
+    assert bad and reading.floor_m < 0.05
+
+
+# ---- the all-joints set ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def all_trials(plans):
+    sessions, _ = plans
+    return T.plan_all({j: s.speed_dps for j, s in sessions.items()}, {j: s.accel_dps2 for j, s in sessions.items()},
+                      {j: s.box for j, s in sessions.items()})
+
+
+def test_all_joints_moves_stay_in_their_box_and_under_the_caps(plans, all_trials):
+    sessions, _ = plans
+    cfg = T.load()
+    names = set()
+    for t in all_trials:
+        m = t.trajectory
+        names.add(t.name)
+        assert isinstance(m, T.Motion) and m.joints == DRIVEN
+        assert (m.targets_deg[-1] == [m.start[j] for j in m.joints]).all()   # ends where it started
+        assert t.trajectory.split == ("test" if m.params["seed"] in cfg["all"]["test_seeds"] else "train")
+        if m.kind == "wander":
+            dt = 1.0 / cfg["rate_hz"]
+            q = m.targets_deg[:-1]
+            for k, j in enumerate(m.joints):
+                assert np.abs(np.diff(q[:, k])).max() / dt <= T.CAP_SHARE * sessions[j].speed_dps * 1.02, t.name
+                assert np.abs(np.diff(q[:, k], 2)).max() / dt**2 <= T.CAP_SHARE * sessions[j].accel_dps2 * 1.05
+    assert len(names) == len(all_trials)
+
+
+def test_hops_hold_until_the_slowest_joint_arrives(plans):
+    sessions, _ = plans
+    speed = {j: s.speed_dps for j, s in sessions.items()}
+    accel = {j: s.accel_dps2 for j, s in sessions.items()}
+    box = {"base_yaw": (-10.0, 10.0), "shoulder_pitch": (-90.0, -70.0), "elbow_pitch": (0.0, 20.0)}
+    m = T.hops(3, box, 4, speed, accel, 1.5, 1.0, "train")
+    at = np.array([m.start[j] for j in m.joints])
+    for i in range(len(m.times_s) - 1):
+        slowest = max(T.move_time(m.targets_deg[i, k] - at[k], speed[j], accel[j]) for k, j in enumerate(m.joints))
+        assert m.times_s[i + 1] - m.times_s[i] == pytest.approx(slowest + 1.5)
+        at = m.targets_deg[i]
 
 
 # ---- the recorder, on simulated boards ---------------------------------------------------------------------------------
@@ -158,6 +312,42 @@ def test_a_trial_streams_targets_polls_the_encoder_and_writes_data_md_files(tmp_
     assert meta["split"] == "train" and meta["recorded"]["commands"] == 2 and meta["joint"] == "base_yaw"
 
 
+def test_a_motion_records_every_joint_in_one_trial(tmp_path):
+    """The all-joints set: each command row and each encoder row names its joint, and every joint is read."""
+    box = {"base_yaw": (-5.0, 5.0), "shoulder_pitch": (-85.0, -75.0), "elbow_pitch": (5.0, 15.0)}
+    start = {j: (lo + hi) / 2 for j, (lo, hi) in box.items()}
+    with robot.connect(dry_run=True, start_deg=start) as arm:
+        sessions = {j: robot.session(j, arm) for j in DRIVEN}
+        speed = {j: s.speed_dps for j, s in sessions.items()}
+        accel = {j: s.accel_dps2 for j, s in sessions.items()}
+        m = T.hops(1, box, 2, speed, accel, 0.2, 0.2, "train")
+        log = recorder.run_motion(arm, sessions, m, poll_hz=100.0)
+        trial = T.Trial("e1_all_hops-s1_r1", m, "all", {}, 1)
+        recorder.save(tmp_path / trial.name, trial, log, sessions, arm)
+    cmd, enc = np.load(tmp_path / trial.name / "cmd.npz"), np.load(tmp_path / trial.name / "enc.npz")
+    assert sorted(set(cmd["joint"])) == sorted(DRIVEN) and len(cmd["t_ns"]) == 3 * len(m.times_s)
+    assert set(DRIVEN) <= set(enc["joint"]) and cmd["accepted"].all()
+    held = [j for j in set(enc["joint"]) if j not in DRIVEN]
+    assert held and all((enc["joint"] == j).sum() == 2 for j in held)   # the wrist: read before and after only
+    meta = json.loads((tmp_path / trial.name / "meta.json").read_text())
+    assert meta["joint"] == "all" and meta["joints"] == list(DRIVEN) and set(meta["session_caps"]) == set(DRIVEN)
+
+
+def test_stop_mid_trial_raises_and_sends_the_emergency_stop():
+    """The window's STOP: the run raises Stopped within a poll, and connect() sends 0xF7 to every board."""
+    import threading
+
+    stop = threading.Event()
+    traj = T.Trajectory("long", "step", "train", "base_yaw", 0.0, np.array([0.1]), np.array([5.0]), 30.0)
+    with pytest.raises(recorder.Stopped), robot.connect(dry_run=True) as arm:
+        fake = arm.fake
+        s = robot.session("base_yaw", arm)
+        threading.Timer(0.3, stop.set).start()
+        recorder.run(arm, s, traj, poll_hz=100.0, stop=stop)
+    for joint_id in fake.boards:
+        assert any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(joint_id)), joint_id
+
+
 def test_an_error_mid_trial_sends_the_emergency_stop():
     with pytest.raises(RuntimeError, match="boom"), robot.connect(dry_run=True) as arm:
         fake = arm.fake
@@ -179,7 +369,8 @@ def test_new_session_records_the_configs_and_the_map(tmp_path):
     with robot.connect(dry_run=True) as arm:
         s = recorder.new_session(tmp_path / "2026-12-06_test", ["a", "b"], arm, dry_run=True)
     assert s["arm_settings"]["joints"]["shoulder_pitch"]["urdf_offset_deg"] == pytest.approx(-134.41)
-    assert "[safe_box]" in s["limits_toml"] and "[sine_test]" in s["e1_toml"]
+    assert "speed_dps" in s["arm_settings"]["joints"]["elbow_pitch"]   # the speeds and ramps the run kept
+    assert "[sine_test]" in s["e1_toml"] and "[all]" in s["e1_toml"]
     assert json.loads((tmp_path / "2026-12-06_test" / "session.json").read_text())["people"] == ["a", "b"]
 
 
@@ -233,3 +424,60 @@ def test_a_dry_run_passes_the_homing_check_on_its_own_record(monkeypatch, tmp_pa
         with pytest.raises(HomingError, match="is the user's"):
             arm.send_all(bytes([C.GO_HOME]))
     assert not users.exists()
+
+
+# ---- the recording window's video ------------------------------------------------------------------------------------
+
+
+def test_trial_video_keeps_real_time_and_takes_its_name_when_saved(tmp_path):
+    """The window's video of a trial: frames at FPS a second of wall clock (a late frame is repeated), written as
+    <trial>.partial.mp4 and renamed <trial>.mp4 once the trial's data is saved."""
+    import time
+
+    pytest.importorskip("tkinter")
+    pytest.importorskip("imageio_ffmpeg")
+    import imageio.v2 as imageio
+
+    from simgap.record.app import FPS, TrialVideo, overlay
+
+    partial = tmp_path / "videos" / "e1_x_r1.partial.mp4"
+    video = TrialVideo(partial)
+    frame = overlay(np.zeros((520, 720, 3), np.uint8), "e1_x_r1\nblue = encoders, orange = OptiTrack")
+    start = time.monotonic()
+    while time.monotonic() - start < 1.0:
+        video.offer(frame)
+        time.sleep(0.1)   # slower than FPS: the frames in between are repeats
+    path = video.close(tmp_path / "videos" / "e1_x_r1.mp4")
+    assert path.name == "e1_x_r1.mp4" and path.exists() and not partial.exists()
+    assert abs(imageio.get_reader(path).count_frames() - FPS) <= 4
+
+
+# ---- replaying a recording in sim --------------------------------------------------------------------------------------
+
+
+def test_a_recorded_run_replays_in_sim_from_its_files_alone(tmp_path):
+    """Record a short route on simulated boards, then rebuild it in sim from session.json and the recorded files only
+    (the user's requirement, Dec 7): every joint, the held ones too, follows its record within the sim's own lag."""
+    pytest.importorskip("mujoco")
+    from simgap.record import e1, replay, safety
+
+    session_dir = tmp_path / "2026-12-07_replay"
+    cfg = T.load()
+    trial = T.Trial("e1_base_yaw_steps-test_r1", T.steps("base_yaw", 0.0, [5.0], 0.3, 0.3, "train", "steps-test", 15.0,
+                                                         78.4), "default", {"shoulder_pitch": -80.0, "elbow_pitch": 10.0},
+                    1)
+    with robot.connect(dry_run=True, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
+        sessions = e1.sessions_for(arm)
+        checked = safety.route([trial], {}, safety.Checker(sessions))
+        assert checked.problems == []
+        recorder.new_session(session_dir, [], arm, dry_run=True)
+        e1.execute(arm, sessions, checked, session_dir, cfg | {"poll_hz": 100.0}, say=lambda _t: None, dry_run=True)
+    enc = np.load(session_dir / trial.name / "enc.npz")
+    assert set(enc["joint"]) == set(safety.ARM_JOINTS)    # the held joints are on record
+    for name in ("trial", "run"):
+        rec = (replay.load_trial(session_dir, trial.name) if name == "trial"
+               else replay.load_run(session_dir, next((session_dir / "runs").iterdir()).name))
+        r = replay.replay(rec)
+        rms = r.rms()
+        assert set(rms) == set(safety.ARM_JOINTS), name
+        assert max(rms.values()) < 0.5, (name, rms)

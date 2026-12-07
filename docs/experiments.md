@@ -50,11 +50,13 @@ belt).
    reference's next value then lags by up to ~6° at 60 °/s, and a policy has to lead its targets (`docs/sim.md`,
    "Environments"). If the driver instead keeps its speed between targets, or stops first, change
    `components.RampCommands` to match before trusting any sim-to-real number.
-5. Define the **safe box**, the joint ranges allowed in experiments: inside the URDF limits by a margin, clear of the
-   table and of the arm itself, and inside the region where the full arm can hold itself (`simgap.sim.actuator.holdable`:
-   about two thirds of the shoulder × elbow range, excluding mostly forward lean with the elbow raised; `docs/sim.md`). Use
-   `third_party/robotic-arm/cad/docs/open_issues.md`'s collision notes and a sim sweep. Write it into
-   `configs/limits.toml` before any policy runs.
+5. **Where the arm may go.** Since Dec 7 (the user's call) the joints keep the dashboard's saved Min / Max, speed and
+   ramp, and no separate safe box: inside those limits the arm can still reach the table and itself (the shoulder at
+   its Max with the elbow out puts the wrist 7 cm below the table top), so every run is checked pose by pose in sim
+   instead (`simgap.record.safety`): inside the URDF's range for a trial, held with 20 % of each motor's torque to
+   spare (`simgap.sim.actuator.holdable`), every part 5 cm off the table and 1 cm from every part it can reach, with
+   each moving joint 10° either side, the measured gap between the real arm and the model. The reach's targets
+   (E2) are drawn where that check passes.
 6. Write the MKS driver settings in use (work mode, current, the driver's own position-loop settings if exposed) into
    `docs/hardware.md`. They are part of the "real" being matched. The sim's torque caps assume the 48 mm motors
    (base_yaw, shoulder) at **2000 mA** working current, their 17HS19-2004S1 rating: check the motor labels, set it,
@@ -62,24 +64,34 @@ belt).
 
 ## E1: single-joint gap (Q1, Q2, H1)
 
-One joint moves while the others are held, for each assembled joint.
+One joint moves while the others are held, for each assembled joint. Every move keeps the dashboard's saved speed
+(15 °/s) and ramp (acc 1: 78 °/s² at base_yaw, 22 at the shoulder, 21 at the elbow), the user's call Dec 7, so the
+command set was re-cut for it that day, before anything was recorded (`configs/e1.toml`).
 
 Command set (the train/test split is fixed in config **before** recording):
 
 | trajectory | params | split |
 |---|---|---|
-| Steps | ±2°, ±5°, ±20° from 3 start angles, both directions (reversals expose backlash) | train, except one start angle held out for test |
-| Sinusoid from [3] | 20° amplitude, 2.5 s period, 20 s (8 cycles), 5 runs, exactly as in [3] | **test** |
-| Sinusoids | 5–30° amplitude, 1–5 s period, a grid that excludes the test pair | train |
-| Chirp | 0.1–2 Hz, small amplitude | train |
+| Steps | ±2°, ±5°, ±20° from 3 start angles, both directions (reversals expose backlash), each held 1.5 s after its move ends | train, except one start angle held out for test |
+| Test sinusoid | 10° amplitude, 6 s period, 30 s (5 cycles), 5 runs | **test** |
+| Sinusoids | 2–15° amplitude, 3–8 s period, a grid that excludes the test pair, within 90 % of the joint's speed and ramp | train |
+| Chirp | 0.1–1 Hz, its amplitude shrinking to stay within 90 % of the joint's speed and ramp | train |
 
-[3] has no step experiment. The steps are this project's, added because reversals separate backlash from lag.
+[3]'s test sinusoid (20°, 2.5 s, 8 cycles) needs 126 °/s², more than any of the three ramps gives, so the test
+sinusoid is this project's and the single-joint numbers do not sit next to [3]'s table. [3] has no step experiment
+either: the steps are this project's, added because reversals separate backlash from lag.
 
 Five repeats each. The shoulder runs at two loads, unloaded (the arm folded) and loaded (stretched within the safe
 box), because the gap there is expected to depend on gravity.
 
+**All three joints at once** (the user's call, Dec 7): base_yaw, the shoulder and the elbow together, the wrist at its
+preset, for the 3-DOF reach's delta models, where the joints load each other. Per seed, 12 random poses in a box
+reached all at once and held ("hops"), then 60 s of a smooth random path per joint streamed at 50 Hz ("wander"),
+each twice; seed 5 is test. The whole box, and 10° past it, is checked in sim first, so any path inside it is safe
+whatever each joint's timing. About 22 min.
+
 Outputs: the `e_total` / `e_motor` / `e_drive` table per joint and trajectory, and plots of `q_sim`, `q_enc` and
-`q_mocap` overlaid.
+`q_mocap` overlaid. `q_sim` comes from the recording alone (`simgap.record.replay`, `docs/data.md`).
 
 ## E2: closing the gap (Q3, Q4, H2, H3)
 
@@ -96,7 +108,7 @@ The same comparison runs twice: **single-joint tracking** (the E1 test trajector
 M2 and M3 are fitted on the **same** recorded rollouts, differing only in which angle they treat as the real state.
 That isolates the sensor, which is what H3 is about.
 
-**Reaching.** Targets are drawn in the safe box. The training targets (used to record the rollouts the delta models
+**Reaching.** Targets are drawn where the sim check passes (E0 step 5). The training targets (used to record the rollouts the delta models
 fit) and the 10 held-out **test targets** are disjoint, fixed in config before recording. Each method runs each test
 target 3 times.
 
@@ -109,14 +121,16 @@ Metrics:
   method
 
 **Single-joint tracking.** The same metrics as [3]: mean ± std of |Δθ| and |Δθ̇| against the reference model's output
-`F·r` (`docs/methods.md`), on the test sinusoid. That puts the numbers next to [3]'s table.
+`F·r` (`docs/methods.md`), on E1's test sinusoid (10°, 6 s: [3]'s 20°, 2.5 s is past the dashboard's ramps).
 
 **H2 holds** if M2 or M3, and M4, beat M1 on test-set error. **H3 holds** if M3 beats M2 by a clear margin.
 
 ## Safety, every session
 
 - The base is bolted or clamped to the table.
-- Software clamps every target to the safe box, and every speed and acceleration to the session's caps.
-- Ctrl+C sends 0xF7 to every mapped motor. It cannot stop a board whose id is not mapped, so map them all first.
+- Software keeps every target inside the dashboard's limits and every move at its speed and ramp, and checks the whole
+  run in sim before anything moves (E0 step 5).
+- robotic-arm's dashboard is closed (one program on the CAN adapter). The recording window's STOP (or Esc) and Ctrl+C
+  send 0xF7 to every mapped motor. It cannot stop a board whose id is not mapped, so map them all first.
 - One person has the motor power switch within reach while anything moves.
 - New code moves one joint, slowly, before it moves three.

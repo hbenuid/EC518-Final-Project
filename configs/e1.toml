@@ -2,8 +2,13 @@
 # Fixed BEFORE the data it governs is recorded (AGENTS.md "Data"). A change after a session is a new split: say so in
 # the commit, and never move a recorded test trial into training.
 #
-# Angles are the arm's own degrees (as the dashboard shows them), like configs/limits.toml's [safe_box]; every target
-# must lie inside the safe box, or the plan refuses to run. Speeds and ramps are the session caps (configs/limits.toml).
+# Angles are the arm's own degrees (as the dashboard shows them). Every move keeps the dashboard's saved Min / Max, Speed
+# limit and ramp (acc), the user's call Dec 7 (simgap.robot.arm), and every pose is checked in sim first: the table,
+# the arm itself, the torque (simgap.record.safety). The dashboard's ramp (acc 1) is gentle: 78 deg/s^2 at base_yaw,
+# 22 at the shoulder, 21 at the elbow. So the steps wait for each move to end, and the sinusoids are slow ones.
+#
+# Re-cut Dec 7, before any E1 trial was recorded: [3]'s test sinusoid (20 deg, 2.5 s) needs 126 deg/s^2, more than any
+# of the three ramps gives, so the test sinusoid, the train grid and the chirp's top frequency changed with the ramp.
 
 rate_hz = 50.0        # 0xF5 targets per second for streamed trajectories: the policies' control rate (docs/sim.md)
 poll_hz = 200.0       # encoder reads per second, best effort; each read's round trip is logged
@@ -12,27 +17,27 @@ settle_s = 1.0        # recorded at rest before the first command and after the 
 
 [steps]               # this project's (not [3]'s): reversals separate backlash from lag
 sizes_deg = [2.0, 5.0, 20.0]   # each up and back, then down and back, from each start angle
-hold_s = 1.5                   # after each command
+hold_s = 1.5                   # at rest after each move ends (the move's own time at the joint's ramp is added)
 test_start = 2                 # the start angle (index into a hold's starts_deg) held out for test
 
-[sine_test]           # [3]'s test sinusoid, exactly: 20 deg, 2.5 s period, 20 s (8 cycles), 5 runs. Test split.
-amplitude_deg = 20.0
-period_s = 2.5
-duration_s = 20.0
+[sine_test]           # the test sinusoid, every joint: 10 deg, 6 s period, 30 s (5 cycles), 5 runs. Test split. Peak
+amplitude_deg = 10.0  # 10.5 deg/s and 11 deg/s^2, inside 90 % of the elbow's ramp (18.8). [3]'s 20 deg / 2.5 s is not
+period_s = 6.0        # possible under the dashboard's ramps (above)
+duration_s = 30.0
 runs = 5
 
-[sine_train]          # a grid that excludes the test pair; pairs past 90 % of the speed or acceleration cap are dropped
-amplitudes_deg = [5.0, 10.0, 20.0, 30.0]
-periods_s = [1.5, 2.5, 4.0, 5.0]
+[sine_train]          # a grid that excludes the test pair; pairs past 90 % of the joint's Speed limit or ramp are dropped
+amplitudes_deg = [2.0, 5.0, 10.0, 15.0]
+periods_s = [3.0, 4.0, 5.0, 6.0, 8.0]
 min_duration_s = 8.0  # whole cycles, at least this long
 
-[chirp]               # 0.1-2 Hz; the amplitude shrinks with frequency to stay at 90 % of the caps
-f0_hz = 0.1
-f1_hz = 2.0
+[chirp]               # 0.1-1 Hz; the amplitude shrinks with frequency to stay at 90 % of the caps (0.5 deg at 1 Hz on
+f0_hz = 0.1           # the elbow; at 2 Hz it would be 0.1 deg, under the shoulder's 0.38 deg of backlash)
+f1_hz = 1.0
 amplitude_deg = 5.0
 duration_s = 30.0
 
-[sync]                # docs/data.md: a sharp step on base_yaw that lines q_enc up with q_mocap, at each session's start and end
+[sync]                # docs/data.md: a step on base_yaw that lines q_enc up with q_mocap, at each session's start and end
 joint = "base_yaw"
 step_deg = 10.0
 hold_s = 2.0
@@ -61,3 +66,23 @@ holds.loaded = { pose = { base_yaw = 0.0, elbow_pitch = 50.0 }, starts_deg = [-1
 [joint.elbow_pitch]
 sweep_deg = [-40.0, 75.0]
 holds.default = { pose = { base_yaw = 0.0, shoulder_pitch = -80.0 }, starts_deg = [-20.0, 10.0, 40.0] }
+
+# All three driven joints at once (Dec 7, the user's call): data for the 3-DOF reach's delta models, where the joints
+# load each other, which the single-joint trials above cannot show. The wrist stays at its preset. Every pose inside
+# `box`, and 10 deg past each side, is checked in sim before a run (simgap.record.safety: the table, the arm itself,
+# the torque), so any path between two poses inside it is safe whatever each joint's timing. Each seed is its own
+# sequence: its hops (point to point: all three joints sent to a random pose at once, held), then its wander (each
+# joint a smooth random path, streamed at rate_hz like a policy's targets, at 90 % of its speed and ramp at most).
+[all]
+box = { base_yaw = [-60.0, 60.0], shoulder_pitch = [-110.0, -60.0], elbow_pitch = [-20.0, 50.0] }
+seeds = [1, 2, 3, 4, 5]
+test_seeds = [5]       # held out, fixed before recording
+repeats = 2
+
+[all.hops]
+count = 12             # random poses per sequence
+hold_s = 1.5           # at rest after the slowest joint arrives
+
+[all.wander]
+duration_s = 60.0
+f_hz = [0.02, 0.12]    # the sines' frequencies

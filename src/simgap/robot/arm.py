@@ -1,12 +1,15 @@
-"""The real arm for experiments, over robotic_arm (the arm's driver, PLAN.md D9): session caps, safe box, e-stop.
+"""The real arm for experiments, over robotic_arm (the arm's driver, PLAN.md D9): the dashboard's limits, e-stop.
 
-- **Caps.** Every 0xF5 carries the session caps of `configs/limits.toml` as its speed and MKS `acc`, converted through
-  the joint's reduction (docs/sim.md "The simulated joint"), so the driver ramps as the sim's `Ramp` does. Where the
-  arm's own saved speed limit (robotic_arm's arm_settings.json) is lower, the move takes that and says so; every
-  command's speed and acc go in the trial's cmd.npz, so a sim replay uses what was really sent.
-- **Safe box.** `[safe_box]` in `configs/limits.toml`, in the arm's own degrees (as the dashboard shows them). A joint
-  with no entry cannot be moved. It narrows the arm's saved limits, which robotic_arm checks too.
-- **Stopping.** `connect()` sends 0xF7 to every mapped board on Ctrl+C or any exception. Nothing here drives the
+- **Limits, speed and ramp are the dashboard's** (the user's call, Dec 7): each joint's saved Min / Max, normal speed
+  and board ramp (`acc`) in robotic_arm's arm_settings.json, as the dashboard shows and sets them. No move goes
+  faster than the normal speed (below the saved Speed limit), trials included, and every 0xF5 carries the saved ramp
+  exactly. A joint with no Min and Max saved, or with no ramp (acc 0), cannot be moved. Every command's speed and acc go in
+  the trial's cmd.npz, so a sim replay uses what was really sent. `configs/limits.toml`'s caps are the sim's.
+- **Poses** are checked in sim before a run, the table and the arm itself included (`simgap.record.safety`).
+- **One program on the adapter.** `connect()` refuses (BusyError) while another program, robotic-arm's dashboard
+  most likely, has the slcan adapter open: slcan does not lock the serial port, so two programs would each read part
+  of the other's replies. The dashboard is closed for a run, and the recording window's STOP stands in for its stop.
+- **Stopping.** `connect()` sends 0xF7 to every mapped board on Ctrl+C, the window's STOP, or any exception. Nothing here drives the
   gripper's PWM (R6 has no driver yet), so there is no PWM to cut.
 - **Dry run.** `connect(dry_run=True)` puts simulated MKS boards (robotic_arm.fake, simulate=True) on an in-process
   bus and prints every motion frame instead of reaching the arm.
@@ -21,7 +24,6 @@ from __future__ import annotations
 import math
 import tempfile
 import time
-import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,7 +33,6 @@ from robotic_arm import Arm, CANInterface, JointLimits
 from robotic_arm.config import JOINTS, JointConfig
 from robotic_arm.motor_driver import Cmd
 
-LIMITS = Path(__file__).resolve().parents[3] / "configs" / "limits.toml"
 TX_GAP_S = 0.001   # the shortest gap between two frames to one board: robotic-arm's dashboard/bus.py measured it
 MOTION = {Cmd.MOVE_TO_AXIS, Cmd.MOVE_RELATIVE_AXIS, Cmd.SPEED, Cmd.EMERGENCY_STOP, Cmd.ENABLE, Cmd.GO_HOME,
           Cmd.SET_ZERO}
@@ -53,16 +54,23 @@ def mks_acc(accel_dps2: float, gear_ratio: float) -> int:
     return min(255, max(1, acc))
 
 
+def ramp_accel(acc: int, gear_ratio: float) -> float:
+    """The joint's acceleration, deg/s^2, under MKS ramp `acc` (1-255): 1 RPM more at the motor every (256 - acc)
+    ticks of 50 us. The inverse of mks_acc."""
+    return 6.0 * gear_ratio / ((256 - acc) * TICK_S)
+
+
 @dataclass(frozen=True)
 class Session:
-    """One joint's motion parameters for the session: what every 0xF5 to it carries, and where it may go."""
+    """One joint's motion for the session, all from the dashboard's saved settings: where it may go, how fast, how
+    steeply."""
 
     joint: str
-    speed_dps: float       # the move speed: the session cap, or the arm's saved limit where that is lower
-    accel_dps2: float      # the session's acceleration cap
-    acc: int               # its MKS ramp
-    box: tuple[float, float]
-    capped_by_arm: bool    # speed_dps is the arm's saved limit, below the session cap
+    speed_dps: float       # every move's speed, and the fastest any goes: the saved normal speed (speed_dps), down to
+                           # a whole motor RPM (the board takes whole RPM; rounding up would pass the saved speed)
+    acc: int               # every move's MKS ramp: the saved one
+    accel_dps2: float      # that ramp's acceleration at the joint
+    box: tuple[float, float]   # the saved Min / Max
 
     def limits(self) -> JointLimits:
         return JointLimits(min_deg=self.box[0], max_deg=self.box[1], max_speed_dps=self.speed_dps, max_acc=self.acc)
@@ -71,29 +79,27 @@ class Session:
         return min(max(deg, self.box[0]), self.box[1])
 
 
-def load_limits(path: Path = LIMITS) -> dict:
-    with path.open("rb") as f:
-        return tomllib.load(f)
-
-
-def session(joint: str, arm: Arm | None = None, limits: dict | None = None) -> Session:
-    """`joint`'s caps and safe box from `configs/limits.toml`, held to the arm's saved speed limit if `arm` is given."""
-    limits = load_limits() if limits is None else limits
-    table = limits["joint"] | limits["joint"].get(joint, {})
-    box = limits.get("safe_box", {}).get(joint)
-    if box is None:
-        raise KeyError(f"{joint} has no [safe_box] entry in configs/limits.toml: it cannot be moved")
-    lo, hi = (float(v) for v in box)
-    if not lo < hi:
-        raise ValueError(f"{joint}: safe box {box} is empty")
-    speed = float(table["max_speed_deg_s"])
-    capped = False
+def session(joint: str, arm: Arm | None = None, settings=None) -> Session:
+    """`joint`'s limits, speeds and ramp as the dashboard saved them: the arm's own settings if `arm` is given, else
+    `settings`, else robotic_arm's arm_settings.json."""
     if arm is not None:
-        saved = arm.joints[joint].limits().max_speed_dps
-        if saved < speed:
-            speed, capped = saved, True
-    accel = float(table["max_accel_deg_s2"])
-    return Session(joint, speed, accel, mks_acc(accel, joint_config(joint).gear_ratio), (lo, hi), capped)
+        saved = arm.joints[joint].settings
+    else:
+        from robotic_arm.settings import load
+
+        saved = (load() if settings is None else settings).joint(joint)
+    if saved is None:
+        raise KeyError(f"{joint} has no saved settings: it cannot be moved")
+    lo, hi = saved.limits_deg()
+    if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+        raise ValueError(f"{joint}: the dashboard has no Min and Max saved ({lo}, {hi}): it cannot be moved")
+    if not 1 <= saved.acc <= 255:
+        raise ValueError(f"{joint}: the saved ramp acc {saved.acc} is no ramp: set one on the dashboard")
+    gear = joint_config(joint).gear_ratio
+    rpm = math.floor(min(float(saved.speed_dps), float(saved.max_speed_dps)) / 6.0 / gear + 1e-9)
+    if rpm < 1:
+        raise ValueError(f"{joint}: the saved speed is under 1 RPM at the motor: it cannot be moved")
+    return Session(joint, rpm * 6.0 * gear, int(saved.acc), ramp_accel(saved.acc, gear), (float(lo), float(hi)))
 
 
 class GappedCAN(CANInterface):
@@ -112,6 +118,30 @@ class GappedCAN(CANInterface):
             print(f"[dry run] {can_id:03X} {data.hex(' ').upper()}")
         super().send(can_id, data)
         self._last[can_id] = time.monotonic()
+
+
+class BusyError(RuntimeError):
+    """Another program has the CAN adapter open."""
+
+
+def port_holders(device: str) -> list[str]:
+    """The other programs that have the serial `device` open, as 'name (pid)', from lsof; empty if none, or if lsof
+    cannot tell."""
+    import os
+    import subprocess
+
+    try:
+        out = subprocess.run(["lsof", "-F", "pc", device], check=False, capture_output=True, text=True,
+                             timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    holders, pid = [], None
+    for line in out.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("c") and pid is not None and pid != os.getpid():
+            holders.append(f"{line[1:]} ({pid})")
+    return holders
 
 
 def find_port() -> str:
@@ -146,6 +176,12 @@ def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool 
     else:
         if channel is None and interface == "slcan":
             channel = find_port()
+        if interface == "slcan":
+            holders = port_holders(channel)
+            if holders:
+                raise BusyError(f"the CAN adapter {channel} is open in another program ({', '.join(holders)}): close "
+                                "robotic-arm's dashboard first. Only one program may use the adapter (slcan does "
+                                "not lock it, so two would garble each other's frames). Nothing moved.")
         can = GappedCAN(channel, interface)
     try:
         if fake is not None:

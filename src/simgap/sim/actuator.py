@@ -2,8 +2,9 @@
 
 The real MKS driver in position mode (0xF5) never jumps to a new target. It ramps the motor there: the speed rises
 by 1 RPM every (256 - acc) * 50 us up to the commanded speed, then falls the same way to stop on the target (MKS
-manual V1.0.9 §9.1). `Ramp` is that trapezoidal profile in joint space, under the session caps from
-`configs/limits.toml`. Its output drives the position servo of `scene.py` through `servo_ctrl`.
+manual V1.0.9 §9.1). `Ramp` is that trapezoidal profile in joint space, under the session caps: each joint's speed
+and ramp as robotic-arm's dashboard saved them, the ones the real arm runs with (`session_caps`). Its output drives
+the position servo of `scene.py` through `servo_ctrl`.
 
 Without the ramp, a jump in the target saturates the servo at its torque cap and the joint overshoots by up to 2x
 the move (S2 in PLAN.md).
@@ -13,6 +14,8 @@ variant. Their default is the three DRIVEN joints.
 """
 
 import itertools
+import json
+import math
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,7 +26,12 @@ import numpy as np
 
 from simgap.sim import constants as C
 
-LIMITS = Path(__file__).resolve().parents[3] / "configs" / "limits.toml"
+REPO = Path(__file__).resolve().parents[3]
+LIMITS = REPO / "configs" / "limits.toml"
+# The arm's saved settings, which robotic-arm's dashboard writes and the real arm runs with (simgap.robot.arm). Read
+# as a file, not through robotic_arm (the `robot` extra), so the sim needs no motor package: SCC installs only `sim`.
+ARM_SETTINGS = REPO / "third_party" / "robotic-arm" / "software" / "control" / "src" / "robotic_arm" / "arm_settings.json"
+TICK_S = 50e-6   # the MKS ramp: 1 RPM more every (256 - acc) ticks of 50 us (manual V1.0.9 §9.1)
 
 KP = np.array([C.KP[j] for j in C.DRIVEN])
 KD = np.array([C.KD[j] for j in C.DRIVEN])
@@ -37,30 +45,36 @@ class Caps:
     accel: float | np.ndarray  # rad/s^2 (m/s^2 for the jaw)
 
 
-def session_caps(path: Path = LIMITS, joints: Sequence[str] | None = None) -> Caps:
-    """The session's caps from `configs/limits.toml`.
+def ramp_accel(acc: int, reduction: float) -> float:
+    """The joint's acceleration, rad/s^2, under MKS ramp `acc` (1-255) through `reduction` (motor turns per joint
+    turn)."""
+    if not 1 <= acc <= 255:
+        raise ValueError(f"acc {acc} is no ramp: 1-255")
+    return 2 * math.pi / 60 / ((256 - acc) * TICK_S) / reduction
 
-    Without `joints`, the shared [joint] table's, as scalars: right for the DRIVEN joints, not for a joint with caps
-    of its own. With them, one cap per joint in that order: the [gripper] table's for the jaw, and for every other
-    joint its own [joint.<name>] table's (wrist_roll's acceleration), falling back on [joint]'s.
+
+def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS, limits: Path = LIMITS) -> Caps:
+    """Each joint's caps, in `joints`' order, as the real arm runs (the user's call, Dec 7: the dashboard's speeds
+    and ramps, nothing faster or steeper).
+
+    A revolute joint's speed is its saved normal speed (`speed_dps`, under its Speed limit) and its acceleration is
+    its saved board ramp (`acc`) through its reduction: 78 deg/s^2 at base_yaw, 22 at the shoulder, 21 at the elbow,
+    105 at forearm_roll and wrist_pitch, 235 at wrist_roll (acc 1). The jaw, which the dashboard does not drive, takes
+    `configs/limits.toml`'s [gripper] table, in metres.
     """
-    with path.open("rb") as f:
-        limits = tomllib.load(f)
-    shared = limits["joint"]
-    caps = Caps(speed=np.radians(shared["max_speed_deg_s"]), accel=np.radians(shared["max_accel_deg_s2"]))
-    if joints is None:
-        return caps
-    gripper = limits["gripper"]
-    jaw = Caps(speed=gripper["max_speed_mm_s"] * 1e-3, accel=gripper["max_accel_mm_s2"] * 1e-3)
-
-    def own(name: str) -> Caps:
+    saved = json.loads(settings.read_text())["joints"]
+    with limits.open("rb") as f:
+        gripper = tomllib.load(f)["gripper"]
+    speed, accel = [], []
+    for name in joints:
         if name in C.GRIPPER:
-            return jaw
-        table = shared | shared.get(name, {})
-        return Caps(speed=np.radians(table["max_speed_deg_s"]), accel=np.radians(table["max_accel_deg_s2"]))
-
-    pick = [own(j) for j in joints]
-    return Caps(speed=np.array([c.speed for c in pick]), accel=np.array([c.accel for c in pick]))
+            speed.append(gripper["max_speed_mm_s"] * 1e-3)
+            accel.append(gripper["max_accel_mm_s2"] * 1e-3)
+            continue
+        j = saved[name]
+        speed.append(math.radians(min(j["speed_dps"], j["max_speed_dps"])))
+        accel.append(ramp_accel(j["acc"], C.REDUCTION[name]))
+    return Caps(speed=np.array(speed), accel=np.array(accel))
 
 
 class Ramp:

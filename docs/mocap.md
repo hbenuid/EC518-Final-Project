@@ -145,7 +145,9 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 3. **Noise floor**: 30 s with everything still, giving the per-body position and angle σ.
 4. Axis-fit sweeps for every assembled joint.
 5. Sync move (`docs/data.md`).
-6. The experiment script.
+6. The experiments, from the recording window (`uv run python -m simgap.record.app`, robotic-arm's dashboard closed):
+   it previews each run in sim, then runs and records it, showing the arm as the encoders and OptiTrack see it and
+   saving a video of each trial.
 7. Sync move again at the end.
 
 ## Streaming (MQTT, the RASTIC lab)

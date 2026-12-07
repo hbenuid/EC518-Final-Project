@@ -168,6 +168,16 @@ lists what it blocks.
       - The MKS settings in use, recorded.
 - [ ] R3 `simgap.record`: an encoder + command logger writing `docs/data.md`'s format, on base_yaw, with no
       OptiTrack yet. First encoder-only E1 trials (steps, sinusoids).
+      Dec 7: the recorder is built and dry-run end to end, not yet run on the arm.
+      - The recording window `simgap.record.app` previews a run in sim (a timeline to scroll, each step listed), then
+        runs and records it with a STOP, showing the arm as the encoders and OptiTrack see it and saving a video of
+        each trial. `simgap.record.e1` does the same from a terminal.
+      - Every move keeps the dashboard's limits, speed and ramp (D10), and every pose of a run is checked in sim first:
+        5 cm off the table, 1 cm between parts, 10° of slack (`simgap.record.safety`).
+      - E1 was re-cut for the dashboard's ramps (test sinusoid 10° / 6 s), and an all-joints set added for the reach's
+        delta models: about 29 + 55 + 28 + 22 min of arm time.
+      - Every recording replays in sim from its files alone (`simgap.record.replay`): within 0.3° of the simulated
+        boards' encoder on every joint.
 - [x] O1 Markers: 14 balls glued straight onto the base (5), upper arm, forearm and gripper (3 each), Dec 6, with no
       printed mounts (D6). Their spots are in robotic-arm `cad/robot/markers.json`, checked for pattern symmetry and
       clearance (`docs/mocap.md`). A 4th ball on each 3-ball body is optional, if the lab check shows long gaps.
@@ -198,7 +208,7 @@ lists what it blocks.
 - [ ] M3 Reality shaping on base_yaw, adaptation (a): the host outer loop over 0xF6 speed mode, with α taken from R2's
       identification. Test on the [3] sinusoid against the reference model's output. Fallback (b) is feedforward-only
       over 0xF5. **Milestone 6 (base_yaw)**.
-- [ ] S5 Reach3 policy retrained with D1 settled. Sim-to-sim check: a policy trained on nominal, tested on a perturbed
+- [ ] S5 Reach3 policy retrained with D1 settled, and every policy retrained under the dashboard's speeds and ramps (D10, Dec 7). Sim-to-sim check: a policy trained on nominal, tested on a perturbed
       sim (sanity for DR ranges).
 
 ### Week 3: Nov 30 – Dec 6
@@ -287,6 +297,7 @@ lists what it blocks.
 | D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: the reflash only. Since R0 the package takes the interface as a parameter, and its launcher skips the serial-port search under `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
 | D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |
+| D10 | How fast and where the real arm may move | **Decided Dec 7 (the user's call): the dashboard's saved settings, nothing else.** "No joint should move faster than the speeds saved in dashboard", "ramps should be exactly from the dashboard as well": every move at the saved normal speed (15 °/s, under the 50 °/s Speed limit, down to a whole motor RPM) with the saved board ramp (acc 1: 78 °/s² at base_yaw, 22 at the shoulder, 21 at the elbow), inside the saved Min / Max. The sim uses the same caps (`actuator.session_caps`). Replaces the repo's own 60 °/s / 200 °/s² caps and its safe box: every pose of a run is checked in sim instead, since the saved limits reach the table. Consequences: [3]'s 20° / 2.5 s test sinusoid is out of reach (E1's is 10° / 6 s), and every policy is retrained (S5). Open: base_yaw's dashboard smoothing is an S-curve, which the motor package cannot send; runs here use its saved board ramp, acc 1. | ~~Dec 7~~ done |
 
 ## Risks
 

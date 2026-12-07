@@ -30,8 +30,9 @@ Here θ̄ is the policy's position target, r the ramped target and f_j the load 
   Kp only sets a bandwidth like the others'. E0 revisits all of them. The joint torque cap (`actfrcrange`) is set
   explicitly from the capacity estimate.
 - **The ramp.** *[ours]* In position mode (0xF5) the real driver runs a trapezoidal move to each target at the speed
-  and `acc` sent with it. The session caps (`configs/limits.toml`: 60 °/s, 200 °/s²) set both: every 0xF5 carries
-  them, converted to motor RPM and `acc` (`docs/sim.md`), and the sim's `Ramp` applies the same profile. The ramp is a
+  and `acc` sent with it. The dashboard's saved speed and ramp set both (since Dec 7; until then 60 °/s and 200 °/s²
+  from `configs/limits.toml`): every 0xF5 carries them, and the sim's `Ramp` applies the same profile
+  (`docs/sim.md`). The ramp is a
   known, chosen part of the command on both sides, so it is modelled, not left in the gap. Without it, S1's servo took
   each target as a jump, saturated its torque cap and overshot by up to 2× the move. Two joints differ on the real
   side:
@@ -139,7 +140,8 @@ single-joint models. The reach models use the reach training rollouts plus the E
   - an inner velocity loop (F2 = α/(s+α), P̂2 = 1/(J s + d)), which outputs **motor current**
   - a disturbance observer that subtracts the estimated load torque
 - Per joint, only the torque constant, J and d are identified, by a coarse fit. Nothing is learned.
-- Single-joint test: a goal sinusoid of **20° amplitude and 2.5 s period, for 20 s, 5 runs**. The tracking target is
+- Single-joint test: a goal sinusoid of **20° amplitude and 2.5 s period, for 20 s, 5 runs**. This project's is 10°
+  and 6 s, since [3]'s needs more acceleration than the dashboard's ramps give (`docs/experiments.md`). The tracking target is
   the reference model's output F·r, not the goal itself. The metrics are mean ± std of |Δθ| and |Δθ̇| against that
   target. [3] has **no step experiment**; the steps in `docs/experiments.md` are this project's.
 - [3]'s results on a 99:1 cycloidal servo:

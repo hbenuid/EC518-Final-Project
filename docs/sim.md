@@ -42,8 +42,9 @@ These came from a scratch install of 1.0.1 with CPU PyTorch on the desktop (24 c
   deleted (welded) and three position actuators. On CPU with 64 worlds it ran at **31k physics steps/s with collisions
   off** and 16k with them on.
 - **Collisions on caused spurious motion.** base_yaw drifted 0.044 rad in 1 s with zero command, from self-contact
-  between neighbouring link meshes. → **Collisions stay off** (`contype = conaffinity = 0`). The joint limits and the
-  safe box keep the arm clear (`docs/experiments.md`).
+  between neighbouring link meshes. → **Collisions stay off** (`contype = conaffinity = 0`). Every pose a run on the real
+  arm passes through is checked against the meshes instead, off the table and off the arm itself
+  (`simgap.sim.clearance`, `docs/experiments.md` E0 step 5).
 - **The URDF's `effort` caps the joints.** MuJoCo turns `<limit effort="5">` into `jnt_actfrcrange = ±5 N·m`, which
   caps each joint's total actuator torque. That 5 N·m is robotic-arm's `[ESTIMATE]`. The shoulder needs about
   5.5–6.1 N·m to hold the full arm in these poses, so **with the full arm the simulated shoulder falls to its limit**,
@@ -100,7 +101,8 @@ builds the arm from the submodule URDF on every run.
 4. Collisions off on every geom. `timestep = 0.002`, `implicitfast` integrator. Policy at 50 Hz (10 substeps).
    With no contacts the gripper closes on nothing: it is a joint with mass, not a grasp.
 
-The safe box and target sampling belong to the reach env, not the scene.
+Target sampling belongs to the reach env, not the scene; the clearance check (`simgap.sim.clearance`) builds its
+own copy of the `all` arm with the meshes kept, since the URDF importer drops geoms that collide with nothing.
 
 ## The command path and the gains (S2)
 
@@ -111,36 +113,36 @@ position mode (0xF5) it ramps the motor to the target at the commanded speed and
 
 **What the sim does now** (`src/simgap/sim/actuator.py`). Every target, from a policy or a viewer slider, goes
 through the same path as on the real arm:
-1. `Ramp`: a trapezoidal profile per joint toward the goal, capped at the session's **60 °/s and 200 °/s²**
-   (`configs/limits.toml`; wrist_roll accelerates at up to 235.3 °/s², and the jaw has caps of its own, below). It
-   turns around within the cap when the goal moves behind it, and stops on the goal.
+1. `Ramp`: a trapezoidal profile per joint toward the goal, capped at that joint's speed and ramp as robotic-arm's
+   dashboard saved them (`actuator.session_caps`; the jaw has caps of its own, below). It turns around within the
+   cap when the goal moves behind it, and stops on the goal.
 2. `servo_ctrl`: the ramp's position plus (D/Kp)·its velocity, so the servo's force is Kp·(r − q) + D·(ṙ − q̇).
    Without this feedforward a joint at 60 °/s trails its ramp by 1.4–2.1°. *[ours]*: [3]'s Eq. 1 has no feedforward.
 3. The position servo of `scene.py`.
 
-The real arm gets the same caps as each 0xF5 move's speed and `acc`, converted through the reduction. `acc` raises the
-speed 1 RPM every (256 − acc) × 50 µs (manual V1.0.9 §9.1), rounded down so the cap is never exceeded:
+**The caps are the dashboard's** (the user's call, Dec 7: "no joint should move faster than the speeds saved in
+dashboard", "ramps should be exactly from the dashboard as well"). `session_caps` reads robotic-arm's
+`arm_settings.json` at the pinned commit as a file, so SCC needs no motor package, and the real arm sends the same
+numbers with every 0xF5 (`simgap.robot.arm`): the saved normal speed, down to a whole motor RPM, and the saved board
+ramp `acc`, which raises the speed 1 RPM every (256 − acc) × 50 µs at the motor (manual V1.0.9 §9.1). At the Dec 7
+settings, acc 1 and 15 °/s (30 °/s on the wrist) everywhere:
 
-| joint | 60 °/s at the motor | joint's acceleration cap at the motor | MKS `acc` |
-|---|---|---|---|
-| base_yaw | 60 RPM | 200 °/s²: 200 RPM/s | 156 |
-| shoulder_pitch | 210 RPM | 200 °/s²: 700 RPM/s | 227 |
-| elbow_pitch | 225 RPM | 200 °/s²: 750 RPM/s | 229 |
-| forearm_roll | 45 RPM | 200 °/s²: 150 RPM/s | 122 |
-| wrist_pitch | 45 RPM | 200 °/s²: 150 RPM/s | 122 |
-| wrist_roll | 20 RPM | 235.3 °/s²: 78.4 RPM/s | 1 |
+| joint | speed | acc 1 at the joint |
+|---|---|---|
+| base_yaw | 15 °/s (15 RPM) | 78.4 °/s² |
+| shoulder_pitch | 14.86 °/s (52 RPM) | 22.4 °/s² |
+| elbow_pitch | 14.93 °/s (56 RPM) | 20.9 °/s² |
+| forearm_roll, wrist_pitch | 30 °/s | 104.6 °/s² |
+| wrist_roll | 30 °/s | 235.3 °/s² |
 
-- **wrist_roll has its own acceleration cap, 235.3 °/s²** (`[joint.wrist_roll]`). Its 2:1 reduction is the lowest on
-  the arm, so 200 °/s² would be 67 RPM/s at the motor. That is below `acc` = 1, the driver's slowest ramp:
-  78.4 RPM/s, or 235.29 °/s² at the joint. The cap is that ramp, rounded up to stay at or above the driver. The sim's
-  `Ramp` uses the same cap, so the two agree (Nov 17, the user's call). The alternative, keeping 200 °/s² and having
-  the host ramp wrist_roll by streaming 0xF5 updates, was rejected.
+Until Dec 7 every joint shared 60 °/s and 200 °/s² from `configs/limits.toml` (wrist_roll 235.3, its slowest ramp).
+The policies trained before then (S3, S4, S7) learned that faster arm, so they are retrained under these caps before
+they run on the arm.
+
 - **The gripper has no driver ramp.** The MG996R takes a PWM position and moves at its own speed, about 44 mm/s at the
   jaw (0.17 s/60° at 4.8 V through the 7.14 mm pinion). The host ramps its target under the `[gripper]` caps,
-  20 mm/s and 200 mm/s² (`configs/limits.toml`), and the sim's `Ramp` does the same.
-- `session_caps(joints=...)` gives each joint its own caps: wrist_roll's acceleration, the jaw's in metres.
-  `session_caps()` without joints gives the shared `[joint]` caps as scalars, which is right for the three DRIVEN
-  joints only.
+  20 mm/s and 200 mm/s² (`configs/limits.toml`, all that file holds now), and the sim's `Ramp` does the same.
+- `session_caps(joints=...)` gives each joint its own caps, in that order; without joints, the three DRIVEN joints'.
 
 **Where the full arm can hold itself** (`actuator.holdable`). Each joint's gravity load must stay within 80 % of its
 cap, which leaves the rest for accelerating, and the tip at least 5 cm above the table. That holds in **68 % of the
@@ -148,7 +150,8 @@ shoulder × elbow range** (on a 120 × 120 grid; 67.4 % on the 48 × 48 grid bel
 shoulder's 6.81 N·m outright: the worst (shoulder 48°, elbow 33°) needs 6.47 N·m, 95 % of it, so it holds but cannot
 move from there. The 20 % headroom rules out forward lean with the elbow raised (past shoulder 25° only an elbow below
 9° is left), and 14 % of the range puts the tip below 5 cm. From shoulder −88° to −7°, the whole elbow range is
-usable. The reach env samples targets inside this region, and the E0 safe box must sit inside it too.
+usable. The reach env samples targets inside this region, and every pose a real run passes through is checked against it
+(E0 step 5).
 
 **With the wrist free** (`all`), where the arm can hold itself depends on the wrist too. Measured over a 48 × 48
 shoulder × elbow grid and the wrist's whole range:
@@ -215,7 +218,7 @@ zero; E0 revisits Kp and D.
 - MuJoCo Warp on CPU matches C MuJoCo to 1e-3 rad over 0.5 s, for a step command and for the capped shoulder. On
   `all`, with a step on every joint and the jaw mimic in play, it matches to 1e-6.
 - At shoulder 67°, elbow 33°, the full arm's `tool0` is at the table surface (z = 0). The joint limits don't keep the
-  full arm off the table; `holdable` and the safe box do.
+  full arm off the table; `holdable` and, on the real arm, the clearance check do.
 - On `all`, goal jumps across most of each wrist joint's range, and on the jaw, pass the goal by at most 0.16° or
   0.06 mm. They trail the ramp by at most 0.32° or 0.07 mm, and end within 0.15° or 0.01 mm. Every other joint stays
   within its 0.5° droop budget of its target, though a wrist_pitch sweep swings forearm_roll's droop from one side to

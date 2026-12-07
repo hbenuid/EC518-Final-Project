@@ -6,8 +6,8 @@ the URDF's `effort` placeholder as a torque cap. Tags follow robotic-arm's `cad/
 - [CAD]: read from the URDF at the pinned submodule commit
 - [ESTIMATE]: a guess, to be replaced when a datasheet or a measurement arrives
 
-KP and KD are S2's tuning for the full arm (D1), checked against the session caps in `configs/limits.toml`. E0 on
-the real joints revisits them. Sysid on E1 training trials fits DAMPING and FRICTIONLOSS.
+KP and KD are S2's tuning for the full arm (D1), checked against the session caps of Nov 17 (60 deg/s, 200 deg/s^2),
+steeper than the dashboard's ramps the sim now uses (`actuator.session_caps`). E0 on the real joints revisits them. Sysid on E1 training trials fits DAMPING and FRICTIONLOSS.
 
 Units: the revolute joints are in rad and N*m. The jaw is prismatic, so its entries are in m and N (KP in N/m, KD in
 N*s/m, ARMATURE in kg, TORQUE_CAP in N).

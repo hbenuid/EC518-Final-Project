@@ -4,8 +4,8 @@
     uv run python -m simgap.sim.view --variant truncated --target
     uv run python -m simgap.sim.view --variant all          # every joint: the wrist, and the gripper (jaw_a, in m)
 
-Under Control, drag the `goal/<joint>` sliders. Each joint ramps to its goal at the session's speed and acceleration
-caps (`configs/limits.toml`), as the real driver would. The motors' own targets are hidden: this loop sets them.
+Under Control, drag the `goal/<joint>` sliders. Each joint ramps to its goal at its speed and ramp as robotic-arm's
+dashboard saved them (`actuator.session_caps`), as the real driver would. The motors' own targets are hidden: this loop sets them.
 """
 
 import argparse
@@ -50,9 +50,10 @@ def run(variant: str = C.DEFAULT_VARIANT, target: bool = False) -> None:
 
     caps = actuator.session_caps(joints=joints)
     ramp = actuator.Ramp(d.qpos[qpos], caps)
-    joint_caps = actuator.session_caps()
-    print(f"{len(motors)} motors; ramp caps {np.degrees(joint_caps.speed):.0f} deg/s, {np.degrees(joint_caps.accel):.0f}"
-          " deg/s^2. Drag the goal/<joint> sliders under Control.")
+    print(f"{len(motors)} motors; ramp caps (the dashboard's speeds and ramps): "
+          + ", ".join(f"{j} {np.degrees(v):.0f} deg/s {np.degrees(a):.0f} deg/s^2" for j, v, a
+                      in zip(joints, caps.speed, caps.accel, strict=True) if j not in C.GRIPPER)
+          + ". Drag the goal/<joint> sliders under Control.")
     with viewer.launch_passive(m, d) as v:
         last_time = d.time
         while v.is_running():

@@ -15,15 +15,28 @@ data/                                   git-ignored; the shared copy lives where
                                         the robotic-arm submodule's commit
     <trial>/
       meta.json                         experiment (E1 / E2), method (M0–M4), trajectory or target, params,
-                                        split (train / test), result notes
-      cmd.npz                           t_ns, joint, target_counts, speed_rpm, acc
-      enc.npz                           t_ns (round-trip midpoint), rtt_ns, joint, counts
+                                        split (train / test), the speeds and ramps sent, the joint map, result notes
+      cmd.npz                           t_ns, joint, target_counts, speed_rpm, acc, accepted
+      enc.npz                           t_ns (round-trip midpoint), rtt_ns, joint, counts; every joint is read
+                                        once before the first command and once after the last, the held ones too
       mocap.npz                         t_ns (arrival time), body, pos[3], quat[4] (x y z w),
                                         motive_timestamp, payload (the raw JSON message)
+    runs/<YYYY-MM-DDTHH-MM-SS>/         one run of the recorder: everything it did, in order
+      route.json                        each step (a move into position or a trial), its start and end t_ns, done
+      moves.npz                         the moves into position: cmd_* and enc_* columns as in a trial's files
+    videos/<trial>.mp4                  the recording window's view during the trial: the arm at its encoder
+                                        angles and where OptiTrack tracks it, the angles written on it
 ```
 
 Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
-`e1_shoulder_sin20-2.5_r3`.
+`e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`). A dry
+run (simulated boards) records into `<session>_dry`.
+
+**A recording replays in sim from its files alone** (the user's requirement, Dec 7): every command carries its time,
+target, speed and ramp, every joint's angle is read at each trial's start and end, and `session.json` holds the
+joint map (gear ratio, sign, zero) and the URDF map. `simgap.record.replay` rebuilds a trial, or a whole run from its
+`runs/` folder, through the sim's actuator model and gives `q_sim` beside the encoder. On simulated boards it follows
+the recorded encoder within 0.3° on every joint.
 
 Raw streams are stored as recorded, with no resampling, smoothing or zero-shifting. Every derived quantity (`q_enc`,
 `q_mocap`, `q_sim`, the gap terms) is computed by `src/simgap/analysis/` from the raw files plus `session.json`, so a

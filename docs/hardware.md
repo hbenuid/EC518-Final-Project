@@ -158,8 +158,8 @@ or from a fixed jig pose (`docs/mocap.md`).
 - **The base tips** in stretched poses unless it is screwed down (`open_issues.md`, "The base stands free over part
   of the arm's range only"). Bolt or clamp it to the table for every session.
 - **Self- and table-collision.** The joint limits keep the arm off itself only with the elbow folded up to shoulder
-  level, and they do not keep it off the table. The reach targets and test trajectories must stay inside a checked
-  safe box (`docs/experiments.md`).
+  level, and they do not keep it off the table: the dashboard's saved limits reach 7 cm below it. Every run is
+  checked pose by pose against the meshes before it moves (`simgap.record.safety`, `docs/experiments.md` E0 step 5).
 
 ## Mass breakdown (URDF, kg)
 
