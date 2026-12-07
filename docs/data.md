@@ -29,7 +29,8 @@ data/                                   git-ignored; the shared copy lives where
 ```
 
 Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
-`e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`). A dry
+`e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`) and `e1_every_<motion>_<rep>` for the
+every-joint set, the wrist included (`e1_every_wander-s3_r2`). A dry
 run (simulated boards) records into `<session>_dry`.
 
 **A recording replays in sim from its files alone** (the user's requirement, Dec 7): every command carries its time,

@@ -86,3 +86,23 @@ hold_s = 1.5           # at rest after the slowest joint arrives
 [all.wander]
 duration_s = 60.0
 f_hz = [0.02, 0.12]    # the sines' frequencies
+
+# Every joint at once, the wrist's three included (Dec 7, the user's call: one set of hops only, one of wander only,
+# one of both). As [all], with forearm_roll, wrist_pitch and wrist_roll free in the box too, each at the dashboard's
+# speed (30 deg/s) and ramp. The box is checked in sim first as [all]'s is, but with six joints at every corner and
+# 1500 seeded random poses, 10 deg past each side; the gripper's 11-13 mm from the forearm is measured on the meshes'
+# surfaces (simgap.sim.clearance): it drops under 1 cm only with wrist_roll at +100 or more, so wrist_roll keeps to
+# +-70 (+-80 with the slack). Its own seeds, so its splits are its own.
+[every]
+box = { base_yaw = [-45.0, 45.0], shoulder_pitch = [-100.0, -65.0], elbow_pitch = [-10.0, 40.0], forearm_roll = [-60.0, 60.0], wrist_pitch = [-60.0, 20.0], wrist_roll = [-70.0, 70.0] }
+seeds = [1, 2, 3, 4, 5]
+test_seeds = [5]       # held out, fixed before recording
+repeats = 2
+
+[every.hops]
+count = 12
+hold_s = 1.5
+
+[every.wander]
+duration_s = 60.0
+f_hz = [0.02, 0.12]

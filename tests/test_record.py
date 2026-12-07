@@ -481,3 +481,70 @@ def test_a_recorded_run_replays_in_sim_from_its_files_alone(tmp_path):
         rms = r.rms()
         assert set(rms) == set(safety.ARM_JOINTS), name
         assert max(rms.values()) < 0.5, (name, rms)
+
+
+# ---- the every-joint set and the gripper's clearance ---------------------------------------------------------------
+
+
+def test_the_gripper_by_the_forearm_is_measured_on_the_surfaces():
+    """Hulls put the gripper 1.1 mm from the forearm at wrist_pitch +35; their surfaces, measured on 2 mm lattices
+    and read short by the most the lattices can miss, keep 11-14 mm (Dec 7). The check takes the larger of the two,
+    so a reading is never closer than the hulls say."""
+    pytest.importorskip("mujoco")
+    import mujoco
+    from robotic_arm.settings import load
+
+    from simgap.sim.clearance import Clearance
+
+    settings = load()
+    joints = ("base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll", "wrist_pitch", "wrist_roll")
+    c = Clearance(moving=joints, slack_deg=0.0)
+    i, j = (c.link.index(n) for n in ("forearm_link", "wrist_roll_link"))
+    for wp in (-60.0, 0.0, 35.0):
+        pose = {"shoulder_pitch": -80.0, "elbow_pitch": 10.0, "wrist_pitch": wp}
+        c.measure({k: math.radians(settings.joint(k).to_urdf(pose.get(k, 0.0))) for k in joints})
+        hull = mujoco.mj_geomDistance(c.model, c.data, i, j, 0.1, None)
+        reading = max(hull, c.surface_gap(i, j))   # what the check takes: never closer than the hulls
+        assert 0.010 < reading < 0.016, (wp, hull, reading)
+        if wp == 35.0:
+            assert hull < 0.003   # the hulls alone would have called it a collision
+
+
+def test_six_joint_hops_record_and_replay_on_simulated_boards(tmp_path):
+    """The every-joint set's path end to end, small: a route from the preset through six-joint hops and back,
+    checked, recorded on simulated boards (every joint's commands and readings), and replayed in sim from the files."""
+    pytest.importorskip("mujoco")
+    from simgap.record import e1, replay, safety
+
+    session_dir = tmp_path / "2026-12-07_every"
+    box = {"base_yaw": (-5.0, 5.0), "shoulder_pitch": (-85.0, -75.0), "elbow_pitch": (5.0, 15.0),
+           "forearm_roll": (-10.0, 10.0), "wrist_pitch": (-20.0, -10.0), "wrist_roll": (-10.0, 10.0)}
+    with robot.connect(dry_run=True, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
+        sessions = e1.sessions_for(arm)
+        m = T.hops(1, box, 2, {j: s.speed_dps for j, s in sessions.items()},
+                   {j: s.accel_dps2 for j, s in sessions.items()}, 0.2, 0.2, "train")
+        trial = T.Trial("e1_every_hops-s1_r1", m, "every", {}, 1)
+        checked = safety.route([trial], {}, safety.Checker(sessions, moving=safety.ARM_JOINTS))
+        assert checked.problems == []
+        recorder.new_session(session_dir, [], arm, dry_run=True)
+        e1.execute(arm, sessions, checked, session_dir, T.load() | {"poll_hz": 100.0}, say=lambda _t: None,
+                   dry_run=True)
+    cmd = np.load(session_dir / trial.name / "cmd.npz")
+    assert set(cmd["joint"]) == set(safety.ARM_JOINTS) and cmd["accepted"].all()
+    rms = replay.replay(replay.load_trial(session_dir, trial.name)).rms()
+    assert set(rms) == set(safety.ARM_JOINTS) and max(rms.values()) < 0.5, rms
+
+
+def test_every_joint_kinds_and_splits():
+    sessions = {j: robot.session(j) for j in ("base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll",
+                                               "wrist_pitch", "wrist_roll")}
+    from simgap.record import e1
+
+    cfg = T.load()
+    both = e1.trials_for("every", None, sessions, cfg)
+    hops = e1.trials_for("every-hops", None, sessions, cfg)
+    wander = e1.trials_for("every-wander", None, sessions, cfg)
+    assert {t.trajectory.kind for t in hops} == {"hops"} and {t.trajectory.kind for t in wander} == {"wander"}
+    assert sorted(t.name for t in both) == sorted(t.name for t in hops + wander)
+    assert all(t.name.startswith("e1_every_") and len(t.trajectory.joints) == 6 for t in both)
+    assert {t.trajectory.split for t in both if t.trajectory.params["seed"] in cfg["every"]["test_seeds"]} == {"test"}

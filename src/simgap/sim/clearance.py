@@ -11,8 +11,16 @@ is measured here before anything moves (`simgap.record.safety`):
   run can bring together are measured: a moving joint lies between them, and no joint connects them directly (a link
   and its parent meet at their joint by design). With the wrist held, the forearm, wrist and gripper keep their
   places on each other (their hulls 10.4 mm apart at the preset), so those pairs are not measured.
+- **Close pairs on their surfaces**: a hull reads short most where two parts sit close, as the gripper does by the
+  forearm (hulls 10.4 mm apart at the preset, 1.1 mm with wrist_pitch at +35). A pair whose hulls come within
+  REFINE_M is measured on its meshes' surfaces instead: a lattice of points SAMPLE_M apart on every triangle of both,
+  the nearest two found, less the most the lattice can miss on each side (SAMPLE_M / sqrt 3: no point of a triangle
+  whose edges are all under SAMPLE_M lies further from its corners), so it still reads short. Never less than the
+  hulls' gap. Dec 7: the gripper stays 11-13 mm from the forearm over the wrist's whole range.
 - **Slack**: the real arm stands a few degrees from the model (OptiTrack, Dec 6: the shoulder +5.2, the elbow +7.7),
-  so `worst` measures a pose with each moving joint at -slack, 0 and +slack, every combination, and keeps the worst.
+  so `worst` measures a pose with each slack joint (the driven ones the run moves) at -slack, 0 and +slack, every
+  combination, and keeps the worst. A moving wrist joint gets its slack along its path instead
+  (`simgap.record.safety`).
 
 Angles here are the URDF's, in radians, as MuJoCo takes them; `simgap.record.safety` maps the arm's degrees to them.
 Joints not given stand at 0.
@@ -26,6 +34,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import mujoco
+import numpy as np
+from scipy.spatial import cKDTree
 
 from simgap.sim import constants as C
 from simgap.sim import scene
@@ -35,6 +45,10 @@ GAP_M = 0.01        # every two parts the run can bring together at least this f
 SLACK_DEG = 10.0    # each moving joint checked this far either side of where it is sent
 BASE = "base_link"  # the URDF's root link: MuJoCo merges its geom into the world body
 FIXED_HEIGHT = (BASE, "shoulder_link")   # links whose height no joint changes
+REFINE_M = 0.02     # hulls closer than this: measure the pair on its surfaces
+SAMPLE_M = 0.002    # the surface points' spacing
+SURFACE_SHORT_M = 2 * SAMPLE_M / math.sqrt(3)   # the most two lattices can read a gap long by
+VOXEL_M = 0.003     # one coarse point per cube of this side finds where to look first
 
 
 @dataclass(frozen=True)
@@ -60,10 +74,12 @@ class Reading:
 class Clearance:
     """The arm's meshes on the `all` variant, posed by URDF angle and measured.
 
-    moving: the joints a run moves; they decide which pairs are measured and which joints get the slack.
+    moving: the joints a run moves; they decide which pairs are measured. slack_joints: those of them `worst` turns
+    either side (default: the driven ones).
     """
 
-    def __init__(self, moving: Sequence[str] = C.DRIVEN, slack_deg: float = SLACK_DEG):
+    def __init__(self, moving: Sequence[str] = C.DRIVEN, slack_deg: float = SLACK_DEG,
+                 slack_joints: Sequence[str] | None = None):
         spec = scene.arm("all")
         spec.compiler.discardvisual = False   # the URDF importer drops geoms that collide with nothing: keep them
         self.model = m = spec.compile()
@@ -95,7 +111,60 @@ class Clearance:
                                      m.mesh_vertadr[m.geom_dataid[g]] + m.mesh_vertnum[m.geom_dataid[g]]].copy()
                       for g in self.low}
         self.qadr = {j: m.joint(j).qposadr[0] for j in C.JOINTS + tuple(C.MIMIC)}
-        self.slack = [(self.qadr[j], math.radians(slack_deg)) for j in moving] if slack_deg else []
+        slack_joints = [j for j in moving if j in C.DRIVEN] if slack_joints is None else list(slack_joints)
+        self.slack = [(self.qadr[j], math.radians(slack_deg)) for j in slack_joints] if slack_deg else []
+        self._surface: dict[int, tuple[np.ndarray, cKDTree, np.ndarray, np.ndarray]] = {}
+
+    def _lattice(self, g: int, spacing: float) -> np.ndarray:
+        """Points over geom g's mesh, at most `spacing` apart on every triangle, in the mesh's frame."""
+        m = self.model
+        mid = int(m.geom_dataid[g])
+        v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        f = m.mesh_face[m.mesh_faceadr[mid]:m.mesh_faceadr[mid] + m.mesh_facenum[mid]]
+        pts = [v]
+        for a, b, c in v[f]:
+            k = math.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b)) / spacing)
+            if k <= 1:
+                continue
+            i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+            keep = (i + j) <= k
+            u, w = i[keep, None] / k, j[keep, None] / k
+            pts.append(a + u * (b - a) + w * (c - a))
+        return np.unique(np.round(np.vstack(pts), 6), axis=0)
+
+    def surface(self, g: int) -> tuple[np.ndarray, cKDTree, np.ndarray, np.ndarray]:
+        """Geom g's fine lattice (SAMPLE_M), its tree, one of its points per VOXEL_M cube (the coarse set), and the
+        coarse point of each fine point's cube. Built on first use."""
+        if g not in self._surface:
+            fine = self._lattice(g, SAMPLE_M)
+            _, first, parent = np.unique(np.floor(fine / VOXEL_M).astype(np.int64), axis=0, return_index=True,
+                                         return_inverse=True)
+            self._surface[g] = (fine, cKDTree(fine), fine[first], parent.ravel())
+        return self._surface[g]
+
+    def surface_gap(self, i: int, j: int) -> float:
+        """Geoms i and j's gap measured on their surfaces as posed, less SURFACE_SHORT_M (so never longer than it
+        is).
+
+        j's coarse points first find where the two come closest: every fine point of j lies within c = VOXEL_M x
+        sqrt 3 (its cube's diagonal) of its cube's coarse point, which is itself a fine point, so the nearest fine
+        pair has its j point in a cube whose coarse point is no more than c further from i than the nearest coarse
+        point. Only the fine points of those cubes are compared."""
+        d = self.data
+        _, ti, _, _ = self.surface(i)
+        fj, _, cj, parent = self.surface(j)
+        Ri, Rj = d.geom_xmat[i].reshape(3, 3), d.geom_xmat[j].reshape(3, 3)
+
+        def into_i(points: np.ndarray) -> np.ndarray:
+            return (d.geom_xpos[j] + points @ Rj.T - d.geom_xpos[i]) @ Ri
+
+        c = VOXEL_M * math.sqrt(3)
+        coarse, _ = ti.query(into_i(cj), k=1, distance_upper_bound=REFINE_M + SURFACE_SHORT_M + c)
+        best = coarse.min()
+        if not np.isfinite(best):
+            return REFINE_M
+        fine, _ = ti.query(into_i(fj[coarse[parent] <= best + c]), k=1)
+        return float(fine.min()) - SURFACE_SHORT_M
 
     def pair_names(self) -> list[tuple[str, str]]:
         return [(self.link[i], self.link[j]) for i, j in self.pairs]
@@ -119,6 +188,8 @@ class Clearance:
         gap, near = math.inf, ("", "")
         for i, j in self.pairs:
             dist = mujoco.mj_geomDistance(m, d, i, j, 0.1, None)
+            if dist < REFINE_M:
+                dist = max(dist, self.surface_gap(i, j))
             if dist < gap:
                 gap, near = dist, (self.link[i], self.link[j])
         return Reading(floor, low, gap, near)

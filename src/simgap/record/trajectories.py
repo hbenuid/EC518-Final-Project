@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -310,24 +311,30 @@ def plan(joint: str, speed_cap: float, accel_cap: float, box: tuple[float, float
 
 
 def plan_all(speed: dict[str, float], accel: dict[str, float], limits: dict[str, tuple[float, float]],
-             cfg: dict | None = None) -> list[Trial]:
-    """E1's all-joints set ([all] in configs/e1.toml): per seed, its hops then its wander, each `repeats` times. The
-    test seeds are held out. The box must lie inside each joint's limits (the dashboard's Min / Max)."""
+             cfg: dict | None = None, section: str = "all", kinds: Sequence[str] = ("hops", "wander")) -> list[Trial]:
+    """A set of motions that move several joints at once: [all] in configs/e1.toml (the three driven joints) or
+    [every] (all six, the wrist included). Per seed, its hops then its wander (or only the `kinds` asked for), each
+    `repeats` times. The test seeds are held out. The box must lie inside each joint's limits (the dashboard's
+    Min / Max)."""
     cfg = load() if cfg is None else cfg
-    al = cfg["all"]
+    al = cfg[section]
     box = {j: (float(lo), float(hi)) for j, (lo, hi) in al["box"].items()}
     for j, (lo, hi) in box.items():
         if not (limits[j][0] <= lo < hi <= limits[j][1]):
-            raise ValueError(f"[all] box {j} {box[j]} is not inside the limits {limits[j]}")
+            raise ValueError(f"[{section}] box {j} {box[j]} is not inside the limits {limits[j]}")
     trials = []
     for seed in al["seeds"]:
         split = "test" if seed in al["test_seeds"] else "train"
-        motions = [hops(seed, box, al["hops"]["count"], speed, accel, al["hops"]["hold_s"], cfg["settle_s"], split),
-                   wander(seed, box, al["wander"]["duration_s"], tuple(al["wander"]["f_hz"]), cfg["rate_hz"], speed,
-                          accel, cfg["settle_s"], split)]
+        motions = []
+        if "hops" in kinds:
+            motions.append(hops(seed, box, al["hops"]["count"], speed, accel, al["hops"]["hold_s"], cfg["settle_s"],
+                                split))
+        if "wander" in kinds:
+            motions.append(wander(seed, box, al["wander"]["duration_s"], tuple(al["wander"]["f_hz"]), cfg["rate_hz"],
+                                  speed, accel, cfg["settle_s"], split))
         for motion in motions:
             for rep in range(1, al["repeats"] + 1):
-                trials.append(Trial(f"e1_all_{motion.name}_r{rep}", motion, "all", {}, rep))
+                trials.append(Trial(f"e1_{section}_{motion.name}_r{rep}", motion, section, {}, rep))
     return trials
 
 
