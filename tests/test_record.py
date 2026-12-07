@@ -548,3 +548,123 @@ def test_every_joint_kinds_and_splits():
     assert sorted(t.name for t in both) == sorted(t.name for t in hops + wander)
     assert all(t.name.startswith("e1_every_") and len(t.trajectory.joints) == 6 for t in both)
     assert {t.trajectory.split for t in both if t.trajectory.params["seed"] in cfg["every"]["test_seeds"]} == {"test"}
+
+
+# ---- stopping on its own: a silent board, and the live guard --------------------------------------------------------
+
+
+def test_a_board_that_goes_silent_mid_trial_stops_the_run():
+    """Dec 7 the shoulder's ground wire fell out and the run went on 11 s on its last reading: now a polled board that
+    answers nothing for SILENT_S raises BoardSilent, and connect() sends 0xF7 to every board."""
+    import threading
+    import time
+
+    traj = T.Trajectory("long", "step", "train", "base_yaw", 0.0, np.array([0.1]), np.array([5.0]), 30.0)
+    with pytest.raises(recorder.BoardSilent, match="base_yaw"), robot.connect(dry_run=True) as arm:
+        fake = arm.fake
+        board = fake.boards[arm.joints["base_yaw"].config.can_id]
+        threading.Timer(0.3, lambda: setattr(board, "respond", False)).start()
+        start = time.monotonic()
+        try:
+            recorder.run(arm, robot.session("base_yaw", arm), traj, poll_hz=100.0)
+        finally:
+            caught = time.monotonic() - start
+    assert caught < 0.3 + recorder.SILENT_S + 0.3   # silent from 0.3 s: caught SILENT_S later, not 30 s later
+    others = [i for i in fake.boards if i != arm.joints["base_yaw"].config.can_id]
+    assert all(any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(i)) for i in others)
+
+
+def _bodies_for(q: dict[str, float], reg) -> dict[str, np.ndarray]:
+    """Motive's body poses for the arm at URDF angles q, through registration reg: each link's frame from the arm's
+    kinematics, times the inverse of its body's place on it (the base body put so the base sits at the origin)."""
+    from simgap.mocap import register as R
+
+    f = R.ArmFK()(q)
+    return {body: f[link] @ np.linalg.inv(reg.A[body]) for body, link in R.BODIES.items()}
+
+
+@pytest.fixture(scope="module")
+def guard_setup():
+    pytest.importorskip("mujoco")
+    from robotic_arm.settings import load
+
+    from simgap.mocap import register as R
+    from simgap.mocap import view as V
+    from simgap.record import guard as G
+
+    path = sorted(V.RUNS.glob("*/registration.json"), key=lambda p: p.stat().st_mtime)
+    if not path:
+        pytest.skip("no OptiTrack registration in runs/mocap")
+    settings = load()
+    reg = R.Registration.load(path[-1])
+    return G, settings, reg, path[-1], V.settings_map()
+
+
+def test_the_live_guard_lets_a_planned_pose_pass_and_stops_on_drift_or_the_table(guard_setup):
+    G, settings, reg, path, umap = guard_setup
+    joints = ("base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll", "wrist_pitch", "wrist_roll")
+
+    def urdf(deg):
+        return {j: np.radians(settings.joint(j).to_urdf(deg.get(j, 0.0))) for j in joints}
+
+    upright = {"shoulder_pitch": -80.0, "elbow_pitch": 10.0}
+    enc = {j: upright.get(j, 0.0) for j in joints}
+    guard = G.LiveGuard(path, settings, umap)
+    assert guard.check(_bodies_for(urdf(upright), reg), enc) is None
+    # The upper arm falls 40 deg while the shoulder's encoder holds (the Dec 7 fall).
+    guard = G.LiveGuard(path, settings, umap)
+    reason = guard.check(_bodies_for(urdf(upright | {"shoulder_pitch": -120.0}), reg), enc)
+    assert reason and "shoulder_pitch" in reason
+    # The arm OptiTrack sees reaches the table, the encoders agreeing: the clearance trips.
+    low = {"shoulder_pitch": 14.0, "elbow_pitch": 87.0}
+    guard = G.LiveGuard(path, settings, umap)
+    reason = guard.check(_bodies_for(urdf(low), reg), {j: low.get(j, 0.0) for j in joints})
+    assert reason and "table" in reason
+    # No base body in a frame: passed over, not a stop.
+    assert G.LiveGuard(path, settings, umap).check({}, enc) is None
+
+
+def test_the_windows_watch_stops_the_run_when_the_guard_trips(guard_setup):
+    """The window's watch loop: quiet while OptiTrack agrees, and once the upper arm falls it records why and sets
+    the run's stop (which makes the recorder raise Stopped and connect() send 0xF7)."""
+    import threading
+    import time
+    import types
+
+    pytest.importorskip("tkinter")
+    from simgap.record.app import App
+
+    G, settings, reg, path, umap = guard_setup
+    joints = ("base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll", "wrist_pitch", "wrist_roll")
+    upright = {"shoulder_pitch": -80.0, "elbow_pitch": 10.0}
+    enc = {j: upright.get(j, 0.0) for j in joints}
+
+    def stream(deg):
+        bodies = _bodies_for({j: np.radians(settings.joint(j).to_urdf(deg.get(j, 0.0))) for j in joints}, reg)
+        return {b: (time.time_ns(), T_[:3, 3], _quat(T_)) for b, T_ in bodies.items()}
+
+    feed = {"now": stream(upright)}
+    window = types.SimpleNamespace(logger=types.SimpleNamespace(latest=lambda: {b: (time.time_ns(), p, q) for b, (_, p, q)
+                                                                                 in feed["now"].items()}),
+                                   stop=threading.Event(), live_enc=enc, guard_reason=None)
+    watching = threading.Event()
+    watching.set()
+    posted = []
+    thread = threading.Thread(target=App._watch, args=(window, G.LiveGuard(path, settings, umap), watching,
+                                                       posted.append))
+    thread.start()
+    time.sleep(1.0)
+    assert not window.stop.is_set()
+    feed["now"] = stream(upright | {"shoulder_pitch": -120.0})
+    thread.join(timeout=5.0)
+    assert window.stop.is_set() and "shoulder_pitch" in window.guard_reason
+    assert posted and "LIVE GUARD" in posted[-1][1]
+
+
+def _quat(T: np.ndarray) -> list[float]:
+    """A 4x4's rotation as (x, y, z, w), as Motive streams it."""
+    import mujoco
+
+    q = np.zeros(4)
+    mujoco.mju_mat2Quat(q, T[:3, :3].flatten())
+    return [q[1], q[2], q[3], q[0]]

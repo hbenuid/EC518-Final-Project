@@ -95,6 +95,9 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   - with OptiTrack streaming, checks the encoders against it before anything moves, and moves nothing if a driven
     joint is more than 15° off or not seen: a motor power cut restarts the boards' counts and the homing check can
     still pass (`docs/robotic_arm.md`)
+  - while it moves, stops the run (0xF7 to every board) when a polled board answers nothing for 0.25 s, and, with
+    OptiTrack, when the arm OptiTrack sees comes within 3 cm of the table or 5 mm of itself, or a joint drifts 20° from
+    its encoder (`simgap.record.guard`). Stopping halts commanded motion; it cannot hold a joint that lost power.
   - has a `--dry-run` that prints the frames instead of sending them
   - on Ctrl+C, the recording window's STOP, or any exception, sends 0xF7 emergency stop to every mapped CAN motor and
     cuts the gripper's PWM

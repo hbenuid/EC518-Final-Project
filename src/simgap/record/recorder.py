@@ -40,10 +40,37 @@ SETTLE_TOL_DEG = 0.2     # a joint brought to its start must read this close to 
 STILL_DEG = 0.02         # ... and move less than this between two reads
 OFF_TARGET_DEG = 1.0     # further than this when it stops: its coordinate has drifted (robotic-arm's dashboard notes)
 READ_TIMEOUT_S = 0.05    # an encoder read not answered this fast is a missed sample
+SILENT_S = 0.25          # a polled board that answers nothing for this long has stopped: the run stops (Dec 7, the
+                         # shoulder's ground wire fell out mid-run and the window kept going 11 s on its last reading)
 
 
 class Stopped(Exception):
-    """The user stopped the run (the window's STOP, or closing it): `connect` then sends 0xF7 to every board."""
+    """The user stopped the run (the window's STOP, or closing it), or the window's live guard did: `connect` then
+    sends 0xF7 to every board."""
+
+
+class BoardSilent(RuntimeError):
+    """A board being polled answered nothing for SILENT_S: its power or its cable, most likely. `connect` then sends
+    0xF7 to every board."""
+
+
+class Silence:
+    """When each polled joint last answered; `check` raises BoardSilent once one has said nothing for SILENT_S."""
+
+    def __init__(self, joints: Sequence[str]):
+        now = time.monotonic()
+        self.last = {j: now for j in joints}
+
+    def heard(self, joints) -> None:
+        now = time.monotonic()
+        for j in joints:
+            self.last[j] = now
+
+    def check(self) -> None:
+        now = time.monotonic()
+        silent = [j for j, t in self.last.items() if now - t > SILENT_S]
+        if silent:
+            raise BoardSilent(f"{', '.join(silent)} answered nothing for {SILENT_S:g} s: check its power and cable")
 
 
 @dataclass
@@ -153,9 +180,13 @@ def move_to(arm: Arm, sessions: dict[str, Session], targets: dict[str, float], t
             raise RuntimeError(f"{name}: the board refused the move to {deg} deg")
         deadline = time.monotonic() + timeout_s
         last = None
+        silence = Silence([name])
         while True:
             _check(stop)
             at = _read_into(arm, log, [name], on_sample).get(name)
+            if at is not None:
+                silence.heard([name])
+            silence.check()
             if at is not None:
                 if last is not None and abs(at - last) < STILL_DEG:
                     if abs(at - deg) <= SETTLE_TOL_DEG:
@@ -189,6 +220,7 @@ def stream(arm: Arm, sessions: dict[str, Session], joints: Sequence[str], times_
     period = 1.0 / poll_hz
     if mocap is not None:
         mocap.begin()
+    silence = Silence(joints)
     try:
         snapshot(arm, log, on_sample)
         t0 = time.monotonic()
@@ -203,7 +235,8 @@ def stream(arm: Arm, sessions: dict[str, Session], joints: Sequence[str], times_
                     goal = {j: sessions[j].clamp(float(targets[i, joints.index(j)])) for j in group}
                     _command(arm, log, sessions, goal, {j: speeds[j] for j in group}, acc)
                 i += 1
-            _read_into(arm, log, joints, on_sample)
+            silence.heard(_read_into(arm, log, joints, on_sample))
+            silence.check()
             tick += 1
             wait = t0 + tick * period - time.monotonic()
             if wait > 0:

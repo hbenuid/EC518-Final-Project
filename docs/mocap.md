@@ -148,6 +148,12 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   them: a motor power cut restarts the boards' counts without the homing check noticing (`docs/robotic_arm.md`).
   After re-homing, Dec 7 at the preset, with the five-ball upper arm (OptiTrack minus the dashboard): base_yaw −1.9°,
   shoulder −3.4°, elbow −0.4°, forearm_roll +2.0°, wrist_pitch −0.7°, wrist_roll −10.1°.
+- **The live guard, during every run** (`simgap.record.guard`, the user's ask, Dec 7): ten times a second the window
+  takes the newest poses, checks each joint OptiTrack pins down against its encoder (20°, looser than the start's 15°
+  for the two streams' lag in motion), and measures the arm with OptiTrack's angles against the table (3 cm) and
+  itself (5 mm). Either stops the run. A frame without the base is passed over, so a tracking gap does not stop a
+  run. The Dec 7 fall (the shoulder's ground wire) went −7°, −11°, −44° within half a second: the guard stops it at
+  the third frame, and the recorder sooner, on the shoulder board's silence (0.25 s).
 
 ## Each session
 
