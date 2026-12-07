@@ -256,8 +256,9 @@ lists what it blocks.
       - It has no position feedback, so log the command, plus a jaw marker if the jaw's state matters.
 - [x] O7 `simgap.mocap.view` (Dec 6): the arm where OptiTrack tracks it, live or replayed, beside the encoder ghost
       (live: the dashboard's UDP angle stream). Registered from the balls: Motive's definitions over NatNet against
-      `markers.json`, no motion (`docs/mocap.md`). Run live at the lab Dec 6. Open: wrist_roll reads about 170° from
-      OptiTrack where the dashboard reads 0.
+      `markers.json`, no motion (`docs/mocap.md`). Run live at the lab Dec 6. It found the real gripper about 171°
+      round from where the URDF and the dashboard put it at wrist_roll 0 (the user confirmed OptiTrack's is right).
+      The fix is robotic-arm's, passed on Dec 6; re-check in the viewer after it.
 - [ ] O6 Markers for a driven wrist. Probably none new: elbow_pitch and forearm_roll split from upper_arm → forearm,
       and wrist_pitch and wrist_roll from forearm → tip, each pair perpendicular (`docs/mocap.md`). Re-check the forearm
       balls' clearance over forearm_roll first: F2 and F3 come within 1–2.5 mm of `elbow_link` parts.
