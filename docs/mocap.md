@@ -138,12 +138,16 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 - **The upper arm drops out at the preset, Dec 7.** With three balls it has no spare: one ball hidden or confused and
   the body is lost, and at the preset (the upper arm level over the base's back) it vanished twice, while the
   forearm and gripper, also three balls each, stayed. Motive's body was re-made: its layout fits `markers.json` at
-  3.7 mm RMS (U3 5.0 mm; 1.6 mm on Dec 6), registered as `runs/mocap/2026-12-07_natnet`. Two more balls are going
-  on the upper arm (a robotic-arm change to `markers.json`, then a pin bump and a re-registration here).
+  3.7 mm RMS (U3 5.0 mm; 1.6 mm on Dec 6). Two more balls went on the upper arm the same day, U4 on the elbow
+  gearbox's flange and U5 under the slab (robotic-arm #223, spots from photos, pinned at `29451b2`), and Motive's body
+  was re-made from all five: it fits `markers.json` at 3.8 mm RMS (U2 1.4, U1 2.9, U4 2.4, U3 4.3, U5 6.0 mm; the next
+  labelling 16.8 mm), registered as `runs/mocap/2026-12-07_natnet5`. All four bodies then streamed at 120 Hz at the
+  preset. U5 sits 6 mm from its photo estimate, past its ±5 mm: a correction to its spot is a robotic-arm PR.
 - **The encoders against OptiTrack before every run.** The recording window refuses to move the arm unless every
   joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the three driven joints among
   them: a motor power cut restarts the boards' counts without the homing check noticing (`docs/robotic_arm.md`).
-  After re-homing, Dec 7 at the preset: wrist_pitch −0.6°, wrist_roll −10.1° (OptiTrack minus the dashboard).
+  After re-homing, Dec 7 at the preset, with the five-ball upper arm (OptiTrack minus the dashboard): base_yaw −1.9°,
+  shoulder −3.4°, elbow −0.4°, forearm_roll +2.0°, wrist_pitch −0.7°, wrist_roll −10.1°.
 
 ## Each session
 
