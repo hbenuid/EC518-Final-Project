@@ -180,7 +180,9 @@ lists what it blocks.
         boards' encoder on every joint.
 - [x] O1 Markers: 14 balls glued straight onto the base (5), upper arm, forearm and gripper (3 each), Dec 6, with no
       printed mounts (D6). Their spots are in robotic-arm `cad/robot/markers.json`, checked for pattern symmetry and
-      clearance (`docs/mocap.md`). A 4th ball on each 3-ball body is optional, if the lab check shows long gaps.
+      clearance (`docs/mocap.md`). A 4th ball on each 3-ball body is optional, if the lab check shows long gaps. Dec 7: the upper arm drops out
+      at the preset, so two more balls are going on it (robotic-arm `markers.json`, then a pin bump and a
+      re-registration here).
 - [ ] O2 `simgap.mocap`: a NatNet client that logs to the same clock. Tested against Motive's playback or a
       recorded take before lab time is spent.
 - [ ] O3 Book the OptiTrack sessions for weeks 2 and 3 (D5).
