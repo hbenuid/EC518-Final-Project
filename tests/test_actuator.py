@@ -5,6 +5,7 @@ Before the ramp, a 0.5 rad jump at the shoulder overshot by 96 % on the truncate
 """
 
 import itertools
+import json
 
 import mujoco
 import numpy as np
@@ -14,7 +15,8 @@ from simgap.sim import actuator, scene
 from simgap.sim import constants as C
 
 DT = C.TIMESTEP
-CAPS = actuator.session_caps()
+CAPS = actuator.session_caps()            # the three DRIVEN joints', as the dashboard saved them
+ONE = actuator.Caps(speed=np.radians(60.0), accel=np.radians(200.0))   # the ramp's own tests: any caps do
 CAP = np.array([C.TORQUE_CAP[j] for j in C.DRIVEN])
 ALL_CAPS = actuator.session_caps(joints=C.JOINTS)
 ALL_CAP = np.array([C.TORQUE_CAP[j] for j in C.JOINTS])
@@ -115,19 +117,23 @@ def run_ramp(m: mujoco.MjModel, start, goal, seconds: float, ramp: actuator.Ramp
 # ---- the ramp on its own ----------------------------------------------------------------------------------------
 
 
-def test_session_caps_come_from_configs():
-    assert CAPS.speed == pytest.approx(np.radians(60.0))
-    assert CAPS.accel == pytest.approx(np.radians(200.0))
+def test_session_caps_are_the_dashboards_speeds_and_ramps():
+    """The sim moves each joint as the real arm does (Dec 7): its saved normal speed, and its saved board ramp `acc`
+    through its reduction. The jaw, which the dashboard does not drive, takes configs/limits.toml's [gripper]."""
+    saved = json.loads(actuator.ARM_SETTINGS.read_text())["joints"]
+    for k, j in enumerate(C.JOINTS[:6]):
+        speed = min(saved[j]["speed_dps"], saved[j]["max_speed_dps"])
+        assert ALL_CAPS.speed[k] == pytest.approx(np.radians(speed)), j
+        assert ALL_CAPS.accel[k] == pytest.approx(actuator.ramp_accel(saved[j]["acc"], C.REDUCTION[j])), j
+    assert ALL_CAPS.speed[6] == pytest.approx(0.020) and ALL_CAPS.accel[6] == pytest.approx(0.200)
+    assert CAPS.speed == pytest.approx(ALL_CAPS.speed[:3]) and CAPS.accel == pytest.approx(ALL_CAPS.accel[:3])
 
 
-def test_session_caps_per_joint_give_wrist_roll_and_the_jaw_their_own():
-    """The revolute joints share the [joint] caps, except wrist_roll's acceleration; the jaw, in metres, takes the
-    [gripper] table's."""
-    assert ALL_CAPS.speed == pytest.approx([np.radians(60.0)] * 6 + [0.020])
-    assert ALL_CAPS.accel == pytest.approx([np.radians(200.0)] * 5 + [np.radians(235.3), 0.200])
-    driven = actuator.session_caps(joints=C.DRIVEN)
-    assert driven.speed == pytest.approx([CAPS.speed] * 3)
-    assert driven.accel == pytest.approx([CAPS.accel] * 3)
+def test_ramp_accel_is_the_mks_ramp():
+    """acc 1 through the shoulder's 21:1 is 22.4 deg/s^2 (1 RPM every 12.75 ms at the motor); acc 0 is no ramp."""
+    assert np.degrees(actuator.ramp_accel(1, 21.0)) == pytest.approx(22.41, abs=0.01)
+    with pytest.raises(ValueError):
+        actuator.ramp_accel(0, 21.0)
 
 
 def test_wrist_roll_cap_is_its_drivers_slowest_ramp():
@@ -140,7 +146,7 @@ def test_wrist_roll_cap_is_its_drivers_slowest_ramp():
 
 def ramp_trace(start, goals, seconds):
     """Positions and velocities of a 1-joint ramp; `goals(t)` gives the goal at time t."""
-    ramp = actuator.Ramp([start], CAPS)
+    ramp = actuator.Ramp([start], ONE)
     pos, vel, goal = [], [], []
     for k in range(round(seconds / DT)):
         goal.append(goals(k * DT))
@@ -155,20 +161,20 @@ def assert_accel_capped(pos, vel, goal):
     landing takes up to one more a*dt (a 0.01 rad/s step, which the servo does not feel)."""
     dv = np.abs(np.diff(np.concatenate([[0.0], vel])))
     landing = (pos == goal) & (np.concatenate([[np.nan], pos[:-1]]) != goal)
-    assert dv[~landing].max() <= CAPS.accel * DT + 1e-9
-    assert dv[landing].max(initial=0.0) <= 2 * CAPS.accel * DT
+    assert dv[~landing].max() <= ONE.accel * DT + 1e-9
+    assert dv[landing].max(initial=0.0) <= 2 * ONE.accel * DT
 
 
 @pytest.mark.parametrize("distance", [1.0, -0.05])  # a trapezoid, and a short triangle that never reaches the cap
 def test_ramp_is_a_capped_trapezoid_that_stops_on_the_goal(distance):
     pos, vel, goal = ramp_trace(0.0, lambda t: distance, seconds=2.0)
-    assert np.abs(vel).max() <= CAPS.speed + 1e-9
+    assert np.abs(vel).max() <= ONE.speed + 1e-9
     assert_accel_capped(pos, vel, goal)
     assert np.sign(distance) * (pos - distance).max() <= 1e-12  # never passes the goal
     assert pos[-1] == distance and vel[-1] == 0.0
     # It arrives when the ideal profile does: d/v + v/a, or 2*sqrt(d/a) when it never reaches the speed cap.
     d = abs(distance)
-    ideal = d / CAPS.speed + CAPS.speed / CAPS.accel if d > CAPS.speed**2 / CAPS.accel else 2 * np.sqrt(d / CAPS.accel)
+    ideal = d / ONE.speed + ONE.speed / ONE.accel if d > ONE.speed**2 / ONE.accel else 2 * np.sqrt(d / ONE.accel)
     arrived = (np.argmax(pos == distance) + 1) * DT
     assert arrived == pytest.approx(ideal, abs=0.02)
 
@@ -181,7 +187,7 @@ def test_ramp_turns_around_when_the_goal_moves_behind_it():
 
 
 def test_ramp_moves_each_joint_on_its_own():
-    ramp = actuator.Ramp([0.0, 0.0, 0.0], CAPS)
+    ramp = actuator.Ramp([0.0, 0.0, 0.0], ONE)
     for _ in range(round(2.0 / DT)):
         pos, _ = ramp.step([0.5, 0.0, -1.0], DT)
     assert pos == pytest.approx([0.5, 0.0, -1.0])
@@ -343,7 +349,7 @@ def test_full_arm_follows_goal_jumps_without_overshoot(full, start, joint, goal)
     direction = np.sign(goal - start[joint])
     track = over = 0.0
     at_cap = 0
-    seconds = abs(goal - start[joint]) / CAPS.speed + CAPS.speed / CAPS.accel + 1.0
+    seconds = abs(goal - start[joint]) / CAPS.speed[joint] + CAPS.speed[joint] / CAPS.accel[joint] + 1.0
     for d, pos in run_ramp(full, settled, target, seconds, ramp=ramp):
         track = max(track, abs(pos[joint] - d.qpos[joint]))
         over = max(over, direction * (d.qpos[joint] - goal))

@@ -88,10 +88,16 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
 - **Claude never runs anything that moves the arm unless the user says to, for that run, in this session.** Reading
   encoders and status is fine once the user has the bus connected.
 - Every script that can move a motor:
-  - clamps targets to the safe box (`configs/`, from E0 in `docs/experiments.md`), and speeds and accelerations to the
-    session's caps
+  - keeps every target inside the dashboard's saved Min / Max, and moves at the dashboard's saved normal speed and
+    board ramp, never faster or steeper (the user's call, Dec 7: `simgap.robot.arm`)
+  - checks every pose its run will pass through in sim before anything moves, and moves nothing if one fails: the
+    table, the arm itself, the torque (`simgap.record.safety`)
   - has a `--dry-run` that prints the frames instead of sending them
-  - on Ctrl+C or on any exception, sends 0xF7 emergency stop to every mapped CAN motor and cuts the gripper's PWM
+  - on Ctrl+C, the recording window's STOP, or any exception, sends 0xF7 emergency stop to every mapped CAN motor and
+    cuts the gripper's PWM
+- **One program on the CAN adapter.** robotic-arm's dashboard is closed while a run here drives the arm: slcan does not
+  lock the port, so two programs would garble each other's frames. `simgap.robot.connect` refuses while another
+  program has it open.
 - New motion code moves one joint, slowly, first.
 - **Homing and zeroing are the user's alone**, from robotic-arm's dashboard (the user's rule, Dec 6). No program here
   sends 0x90 (home parameters), 0x91 (go home) or 0x92 (set zero); `robotic_arm`'s `Arm` refuses them. Nothing moves

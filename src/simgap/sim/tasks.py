@@ -286,14 +286,15 @@ def joint_track_env(joint: str = "base_yaw", variant: str = C.DEFAULT_VARIANT, d
     low, high = track_range(variant, joint)
     lo_limit, hi_limit = scene.arm(variant).compile().joint(joint).range
     act_low, act_high = max(low - 0.1, lo_limit + 0.02), min(high + 0.1, hi_limit - 0.02)
-    caps = actuator.session_caps()
+    caps = actuator.session_caps(joints=(joint,))
     others = {P + j: (P + j, HOLD_POSE.get(j, 0.0)) for j in joints if j != joint}
 
     devices = {
         "arm_state": _arm_state(variant, [joint]),
         "arm": config.Component(reaf_torch.ActuatorDevice, targets=[P + joint]),
         "reference": config.Component(
-            ReferenceDevice, joint=P + joint, hold=others, low=low, high=high, speed=caps.speed, accel=caps.accel,
+            ReferenceDevice, joint=P + joint, hold=others, low=low, high=high, speed=float(caps.speed[0]),
+            accel=float(caps.accel[0]),
             horizon=HORIZON, control_dt=C.POLICY_DT, amplitude=(math.radians(3.0), math.radians(30.0)),
             period=(1.5, 8.0), ghost="ghost", tip=P + scene.TIP_SITE,
         ),

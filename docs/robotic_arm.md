@@ -30,8 +30,8 @@ it.
 
 ## Angles: two kinds, and the counts
 
-- **Arm angle** (degrees): what the dashboard shows, what `Arm` reads and moves in, and what `configs/limits.toml`'s
-  safe box and `configs/e1.toml` use. Its 0 is the joint homed and at its preset; its sign follows
+- **Arm angle** (degrees): what the dashboard shows, what `Arm` reads and moves in, and what the saved limits and
+  `configs/e1.toml` use. Its 0 is the joint homed and at its preset; its sign follows
   `config.JOINTS[...].sign`.
 - **URDF angle**: the CAD's. `settings.load().joint(name).to_urdf(deg)` = `urdf_offset_deg` + `urdf_direction` × the
   arm angle, in degrees. It can pass ±180: the real gripper sits half a turn from the CAD's, so wrist_roll's
@@ -43,9 +43,11 @@ it.
 ## On the arm (experiments)
 
 - **One program on the CANable at a time.** Close the dashboard before a run here, and run nothing else on the bus.
-- **Use `simgap.robot.arm`**, not `Arm` directly: `connect()` opens the bus, checks the homing, puts the session caps
-  on every 0xF5, clamps to the safe box, sends 0xF7 to every board on Ctrl+C or any error, saves the homing on the
-  way out, and has the dry run (`AGENTS.md`). Under it, `robotic_arm` does this:
+  slcan does not lock the serial port, so a second program would open it too and each would read part of the
+  other's replies: `connect()` asks lsof and refuses (`BusyError`) while another program has the port open.
+- **Use `simgap.robot.arm`**, not `Arm` directly: `connect()` opens the bus, checks the homing, sends every 0xF5 at
+  the joint's saved normal speed (down to a whole RPM) and saved ramp `acc`, inside its saved Min / Max, sends 0xF7 to
+  every board on Ctrl+C, STOP or any error, saves the homing on the way out, and has the dry run (`AGENTS.md`). Under it, `robotic_arm` does this:
   - The bus: `CANInterface("/dev/cu.usbmodem…", "slcan")` on the Mac (the CANable's serial port, 500 kbit/s), or
     `CANInterface("can0", "socketcan", bitrate=None)` on Linux.
   - `arm = Arm(can)` loads `arm_settings.json`. Use it as `with Arm(can) as arm:` (or call `arm.save_homing()`

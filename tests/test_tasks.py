@@ -35,14 +35,15 @@ def build(cfg, nworld: int = NWORLD):
 
 
 def test_torch_ramp_matches_actuator_ramp():
-    caps = actuator.session_caps()
+    caps = actuator.session_caps()   # one cap per DRIVEN joint, as the dashboard saved them
     rng = np.random.default_rng(0)
     goals = np.repeat(rng.uniform(-1.0, 1.0, size=(40, 3)), 25, axis=0)  # a new goal every 50 ms, like a policy
     ref = actuator.Ramp(np.zeros(3), caps)
     pos = vel = torch.zeros(3, dtype=torch.float64)
     for goal in goals:
         expected, _ = ref.step(goal, C.TIMESTEP)
-        pos, vel = ramp_step(pos, vel, torch.as_tensor(goal), caps.speed, caps.accel, C.TIMESTEP)
+        pos, vel = ramp_step(pos, vel, torch.as_tensor(goal), torch.as_tensor(caps.speed), torch.as_tensor(caps.accel),
+                             C.TIMESTEP)
         assert pos.numpy() == pytest.approx(expected, abs=1e-9)
 
 
@@ -53,15 +54,16 @@ def test_reference_stays_inside_its_range_and_the_caps():
     """Peak speed and acceleration are checked on the sampled sines (sum of A*w and A*w^2), not by differencing r:
     in float32, differencing twice over 2 ms steps out to 20 s amplifies rounding past the cap."""
     torch.manual_seed(0)
-    caps = actuator.session_caps()
+    caps = actuator.session_caps(joints=("shoulder_pitch",))
+    speed, accel = float(caps.speed[0]), float(caps.accel[0])
     low, high = -0.8, 0.3
     ref = ReferenceDevice(
-        joint="j", hold={}, low=low, high=high, speed=caps.speed, accel=caps.accel, horizon=10, control_dt=0.02,
+        joint="j", hold={}, low=low, high=high, speed=speed, accel=accel, horizon=10, control_dt=0.02,
         amplitude=(math.radians(3), math.radians(30)), period=(1.5, 8.0), nworld=512, xpu_device="cpu",
     )
     ref._sample(torch.ones(512, dtype=torch.bool))
-    assert (ref._a * ref._w).sum(1).max() <= 0.9 * caps.speed * (1 + 1e-6)
-    assert (ref._a * ref._w**2).sum(1).max() <= 0.9 * caps.accel * (1 + 1e-6)
+    assert (ref._a * ref._w).sum(1).max() <= 0.9 * speed * (1 + 1e-6)
+    assert (ref._a * ref._w**2).sum(1).max() <= 0.9 * accel * (1 + 1e-6)
     dt = 0.002
     t = torch.arange(0.0, 20.0, dt)[None, :].expand(512, -1)
     r = ref.value(t)
@@ -181,10 +183,10 @@ def test_reach_env_starts_holdable_with_a_bank_target(dr):
 
 
 def test_torch_ramp_takes_per_joint_caps():
-    """The pose reach's six joints have their own caps (wrist_roll's acceleration): the batched ramp follows
-    actuator.Ramp with the same per-joint caps."""
+    """The pose reach's six joints have their own caps (each its dashboard ramp through its reduction): the batched
+    ramp follows actuator.Ramp with the same per-joint caps."""
     caps = actuator.session_caps(joints=tasks.POSE_JOINTS)
-    assert len(set(caps.accel.tolist())) == 2  # wrist_roll's differs
+    assert len(set(caps.accel.tolist())) > 2  # base_yaw, shoulder, elbow, the wrist pair and wrist_roll differ
     rng = np.random.default_rng(1)
     goals = np.repeat(rng.uniform(-1.0, 1.0, size=(30, 6)), 25, axis=0)
     ref = actuator.Ramp(np.zeros(6), caps)

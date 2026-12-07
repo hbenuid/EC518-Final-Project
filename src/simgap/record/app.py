@@ -1,0 +1,679 @@
+"""The recording window: preview a run in sim and scroll through it, then run it on the arm and record, watching the
+arm as the encoders and OptiTrack see it, with a STOP.
+
+    uv run python -m simgap.record.app
+
+- **Pick** what to record (a joint's E1 trials, the all-joints set, the sync move or the rest) and the session
+  folder, then **Check**: the run's route is laid out and checked in sim (simgap.record.safety): the dashboard's
+  limits, speed and ramp, the table, the arm itself, the torque. Trials the session already has are left out.
+- **Preview**: the arm moves through the route as the drivers' ramps would move it. Drag the timeline, click a step
+  in the list, or Play (space) at the speed chosen. Drag in the view to turn it, scroll to zoom. The arm turns red
+  where a part comes too close.
+- **Run on arm and record**: closes nothing for you. Close robotic-arm's dashboard first: only one program may use
+  the CAN adapter, and the window refuses to connect while another has it. It reads where the arm stands, checks the
+  route again from there, and asks before anything moves. Then the view shows the arm at its encoder angles (blue)
+  and where OptiTrack tracks it (orange, through the newest registration in runs/mocap), with both angles beside it.
+- **Video**: while each trial records, the view (both arms, with the trial, the time and every joint's encoder and
+  OptiTrack angle written on it) is saved to `<session>/videos/<trial>.mp4`, at FPS frames a second of real time.
+  It is named so once the trial's data is saved; a trial that was stopped leaves `<trial>.partial.mp4`.
+- **STOP** (or Esc) stops every motor within 50 ms (0xF7 to every board), as the dashboard's stop does; the motor
+  power switch stays in reach too. A stopped run keeps the trials it finished: run it again to carry on.
+- **Dry run** drives simulated boards instead of the arm, to try the whole run without it. It records into the
+  session folder's name plus `_dry`, so its trials never mix with the arm's.
+"""
+
+from __future__ import annotations
+
+import math
+import queue
+import threading
+import time
+import tkinter as tk
+from datetime import date
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+import mujoco
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageTk
+
+from simgap.mocap import register as R
+from simgap.mocap import view as V
+from simgap.record import e1, recorder, safety
+from simgap.record import trajectories as T
+from simgap.robot import arm as robot
+
+REPO = Path(__file__).resolve().parents[3]
+WIDTH, HEIGHT = 720, 520
+FPS = 30
+WHAT = ("base_yaw", "shoulder_pitch", "elbow_pitch", "all", "sync", "rest")
+SPEEDS = ("1x", "5x", "10x", "30x", "100x")
+PLAN_RGBA = (0.45, 0.6, 0.9, 1.0)
+BAD_RGBA = (0.9, 0.15, 0.1, 1.0)
+MONO = ("Menlo", 11)
+
+
+class TrialVideo:
+    """An mp4 of the view, FPS frames a second of wall clock, written by a thread of its own so the window never waits
+    on the encoder. A frame offered late is repeated, so the video keeps real time."""
+
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self.q: queue.Queue = queue.Queue(maxsize=4 * FPS)
+        self.next_t = time.monotonic()
+        self.frames = self.dropped = 0
+        self.thread = threading.Thread(target=self._write, daemon=True)
+        self.thread.start()
+
+    def _write(self) -> None:
+        import imageio.v2 as imageio
+
+        writer = imageio.get_writer(self.path, fps=FPS, codec="libx264", quality=8, pixelformat="yuv420p",
+                                    macro_block_size=8)
+        try:
+            while (frame := self.q.get()) is not None:
+                writer.append_data(frame)
+        finally:
+            writer.close()
+
+    def offer(self, frame: np.ndarray) -> None:
+        now = time.monotonic()
+        while now >= self.next_t:
+            try:
+                self.q.put_nowait(frame)
+                self.frames += 1
+            except queue.Full:
+                self.dropped += 1
+            self.next_t += 1.0 / FPS
+
+    def close(self, rename_to: Path | None = None) -> Path:
+        self.q.put(None)
+        self.thread.join(timeout=30.0)
+        if rename_to is not None and self.path.exists():
+            self.path.replace(rename_to)
+            return rename_to
+        return self.path
+
+
+def _font(size: int) -> ImageFont.ImageFont:
+    for name in ("/System/Library/Fonts/Menlo.ttc", "DejaVuSansMono.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+FONT = _font(13)
+
+
+def overlay(img: np.ndarray, text: str) -> np.ndarray:
+    """The frame with `text` on a pale panel at its top left."""
+    im = Image.fromarray(img)
+    draw = ImageDraw.Draw(im, "RGBA")
+    box = draw.multiline_textbbox((10, 10), text, font=FONT, spacing=2)
+    draw.rectangle((box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6), fill=(255, 255, 255, 200))
+    draw.multiline_text((10, 10), text, font=FONT, fill=(20, 20, 20, 255), spacing=2)
+    return np.asarray(im)
+
+
+def newest_registration() -> Path | None:
+    found = sorted(V.RUNS.glob("*/registration.json"), key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else None
+
+
+class Plan:
+    """A checked route and its preview frames."""
+
+    def __init__(self, what: str, checked: safety.Checked, sessions: dict, skipped: int):
+        self.what, self.checked, self.skipped = what, checked, skipped
+        self.frames = list(e1.frames(checked, sessions)) if checked.steps else []
+        self.total = self.frames[-1][0] if self.frames else 0.0
+        self.starts: dict[int, float] = {}
+        for t, i, _, _ in self.frames:
+            self.starts.setdefault(i, t)
+        self.lines = e1.route_lines(checked, sessions)
+
+    def at(self, clock: float) -> tuple[float, int, float, dict]:
+        k = min(max(int(clock / e1.FRAME_DT), 0), len(self.frames) - 1)
+        return self.frames[k]
+
+
+class App:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        root.title("simgap: preview and record")
+        self.cfg = T.load()
+        self.sessions = e1.sessions_for()
+        self.checker: safety.Checker | None = None     # built in the first check (it compiles models)
+        from robotic_arm.settings import load
+
+        self.settings = load()                           # the dashboard's saved settings (its URDF map)
+        self.urdf_map = V.settings_map()
+        self.plan: Plan | None = None
+        self.clock, self.playing, self.last = 0.0, False, time.monotonic()
+        self.q: queue.Queue = queue.Queue()
+        self.busy = False                                # a check or a run is going
+        self.running = False
+        self.stop = threading.Event()
+        self.worker: threading.Thread | None = None
+        self.live_enc: dict[str, float] = {}             # arm degrees, from the run's encoder readings
+        self.logger = None                               # the run's MocapLogger
+        self.tracker: V.Tracker | None = None
+        self.registration = newest_registration()
+        self.run_step: int | None = None
+        self.run_dir: Path | None = None                 # the running session's folder
+        self.video: TrialVideo | None = None
+        self.video_trial: str | None = None
+        self.live_text = ""
+        self.frame: np.ndarray | None = None
+
+        self._build_scene()
+        self._build_ui()
+        root.bind("<Escape>", lambda _e: self.on_stop())
+        root.bind("<space>", lambda _e: self.toggle_play())
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.say("Dashboard settings every move keeps:\n" + e1.caps_line(self.sessions))
+        self.say(f"OptiTrack registration: {self.registration or 'none found in runs/mocap (no orange arm)'}")
+        self.on_check()
+        self.root.after(int(1000 / FPS), self.tick)
+
+    # ---- the scene ---------------------------------------------------------------------------------------------------
+
+    def _build_scene(self) -> None:
+        self.model = V.build_scene(markers=True)
+        self.model.vis.global_.offwidth, self.model.vis.global_.offheight = WIDTH, HEIGHT
+        self.data = mujoco.MjData(self.model)
+        m = self.model
+        self.enc_geoms = [g for g in range(m.ngeom) if m.body(int(m.geom_bodyid[g])).name.startswith("enc/")]
+        self.mc_geoms = [g for g in range(m.ngeom) if m.body(int(m.geom_bodyid[g])).name.startswith("mc/")]
+        self.enc_rgba = m.geom_rgba[self.enc_geoms].copy()
+        self.mc_rgba = m.geom_rgba[self.mc_geoms].copy()
+        self.qadr = {j: m.joint(f"enc/{j}").qposadr[0] for j in R.ARM_JOINTS}
+        self.renderer = mujoco.Renderer(m, HEIGHT, WIDTH)
+        self.cam = mujoco.MjvCamera()
+        self.cam.lookat[:] = (0.05, 0.0, 0.25)
+        self.cam.distance, self.cam.azimuth, self.cam.elevation = 1.25, 140.0, -18.0
+        self.near = None    # a Clearance without slack, for the preview's live reading (built with the checker)
+
+    def urdf(self, pose_deg: dict[str, float]) -> dict[str, float]:
+        """URDF radians of an arm pose (arm degrees, as the dashboard shows them); a joint not given is at 0."""
+        return {j: math.radians(self.settings.joint(j).to_urdf(pose_deg.get(j, 0.0))) for j in R.ARM_JOINTS}
+
+    def show_arm(self, pose_deg: dict[str, float], colour=None, mocap_visible: bool = False) -> None:
+        for j, rad in self.urdf(pose_deg).items():
+            self.data.qpos[self.qadr[j]] = rad
+        m = self.model
+        m.geom_rgba[self.enc_geoms] = self.enc_rgba if colour is None else colour
+        m.geom_rgba[self.mc_geoms] = self.mc_rgba if mocap_visible else (0, 0, 0, 0)
+
+    def render(self) -> None:
+        mujoco.mj_kinematics(self.model, self.data)
+        self.renderer.update_scene(self.data, camera=self.cam)
+        self.frame = self.renderer.render()
+        self.photo = ImageTk.PhotoImage(Image.fromarray(self.frame))
+        self.canvas.itemconfig(self.image_id, image=self.photo)
+
+    # ---- the window --------------------------------------------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        r = self.root
+        top = ttk.Frame(r, padding=6)
+        top.pack(fill="x")
+        ttk.Label(top, text="Record").pack(side="left")
+        self.what = ttk.Combobox(top, values=WHAT, width=15, state="readonly")
+        self.what.set("base_yaw")
+        self.what.pack(side="left", padx=4)
+        self.what.bind("<<ComboboxSelected>>", lambda _e: self._holds())
+        ttk.Label(top, text="hold").pack(side="left")
+        self.hold = ttk.Combobox(top, width=10, state="readonly")
+        self.hold.pack(side="left", padx=4)
+        self._holds()
+        ttk.Label(top, text="session").pack(side="left", padx=(10, 0))
+        self.session = ttk.Entry(top, width=34)
+        self.session.insert(0, str(REPO / "data" / f"{date.today().isoformat()}_e1"))
+        self.session.pack(side="left", padx=4)
+        self.mocap_on = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
+        self.dry = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="dry run (simulated arm)", variable=self.dry).pack(side="left", padx=4)
+        self.check_btn = ttk.Button(top, text="Check", command=self.on_check)
+        self.check_btn.pack(side="left", padx=6)
+
+        mid = ttk.Frame(r, padding=(6, 0))
+        mid.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(mid, width=WIDTH, height=HEIGHT, highlightthickness=0, bg="#e6e6ea")
+        self.canvas.pack(side="left")
+        self.image_id = self.canvas.create_image(0, 0, anchor="nw")
+        self.canvas.bind("<ButtonPress-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<MouseWheel>", self._wheel)
+        right = ttk.Frame(mid, padding=(8, 0))
+        right.pack(side="left", fill="both", expand=True)
+        ttk.Label(right, text="The run, step by step (click to jump)").pack(anchor="w")
+        lf = ttk.Frame(right)
+        lf.pack(fill="both", expand=True)
+        self.steps = tk.Listbox(lf, font=MONO, width=58, height=18, exportselection=False)
+        sb = ttk.Scrollbar(lf, command=self.steps.yview)
+        self.steps.configure(yscrollcommand=sb.set)
+        self.steps.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.steps.bind("<<ListboxSelect>>", self._jump)
+        self.info = tk.Label(right, font=MONO, justify="left", anchor="nw", width=64, height=14, bg="#f6f6f8")
+        self.info.pack(fill="x", pady=(6, 0))
+
+        bar = ttk.Frame(r, padding=6)
+        bar.pack(fill="x")
+        self.play_btn = ttk.Button(bar, text="Play", width=7, command=self.toggle_play)
+        self.play_btn.pack(side="left")
+        self.speed = ttk.Combobox(bar, values=SPEEDS, width=5, state="readonly")
+        self.speed.set("10x")
+        self.speed.pack(side="left", padx=4)
+        self._scale_lock = False
+        self.scale = ttk.Scale(bar, from_=0.0, to=1.0, orient="horizontal", command=self._scrub)
+        self.scale.pack(side="left", fill="x", expand=True, padx=6)
+        self.time_lbl = ttk.Label(bar, text="0:00 / 0:00", width=14)
+        self.time_lbl.pack(side="left")
+
+        run = ttk.Frame(r, padding=6)
+        run.pack(fill="x")
+        self.run_btn = ttk.Button(run, text="Run on arm and record", command=self.on_run)
+        self.run_btn.pack(side="left", ipady=6)
+        self.stop_lbl = tk.Label(run, text="  STOP (Esc)  ", font=("Helvetica", 20, "bold"), fg="white", bg="#b0b0b0",
+                                 relief="raised", bd=3)
+        self.stop_lbl.pack(side="left", padx=12)
+        self.stop_lbl.bind("<Button-1>", lambda _e: self.on_stop())
+        self.status = ttk.Label(run, text="", font=("Helvetica", 13))
+        self.status.pack(side="left", padx=8)
+
+        lg = ttk.Frame(r, padding=(6, 0, 6, 6))
+        lg.pack(fill="both")
+        self.log = tk.Text(lg, height=9, font=MONO, wrap="none")
+        lsb = ttk.Scrollbar(lg, command=self.log.yview)
+        self.log.configure(yscrollcommand=lsb.set)
+        self.log.pack(side="left", fill="both", expand=True)
+        lsb.pack(side="left", fill="y")
+
+    def _holds(self) -> None:
+        what = self.what.get()
+        holds = list(self.cfg["joint"][what]["holds"]) if what in e1.DRIVEN else []
+        self.hold.configure(values=["every"] + holds)
+        self.hold.set("every")
+
+    def _press(self, e) -> None:
+        self._xy = (e.x, e.y)
+
+    def _drag(self, e) -> None:
+        dx, dy = e.x - self._xy[0], e.y - self._xy[1]
+        self._xy = (e.x, e.y)
+        self.cam.azimuth -= dx * 0.4
+        self.cam.elevation = min(max(self.cam.elevation - dy * 0.4, -89.0), 89.0)
+
+    def _wheel(self, e) -> None:
+        self.cam.distance = min(max(self.cam.distance * (0.92 if e.delta > 0 else 1.08), 0.3), 4.0)
+
+    def say(self, text: str) -> None:
+        self.log.insert("end", text + "\n")
+        self.log.see("end")
+
+    def set_status(self, text: str) -> None:
+        self.status.configure(text=text)
+
+    def _controls(self, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        for w in (self.check_btn, self.run_btn, self.session):
+            w.configure(state=state)
+        for w in (self.what, self.hold):
+            w.configure(state="readonly" if enabled else "disabled")
+
+    # ---- the plan ----------------------------------------------------------------------------------------------------
+
+    def selection(self) -> tuple[str, str | None, Path]:
+        hold = self.hold.get()
+        return self.what.get(), None if hold in ("", "every") else hold, Path(self.session.get()).expanduser()
+
+    def trials(self, what: str, hold: str | None, session_dir: Path) -> list[T.Trial]:
+        if what in ("sync", "rest"):
+            return e1.session_trials(what, self.cfg, session_dir)
+        return e1.trials_for(what, hold, self.sessions, self.cfg)
+
+    def on_check(self) -> None:
+        if self.busy:
+            return
+        what, hold, session_dir = self.selection()
+        self.busy = True
+        self._controls(False)
+        self.playing = False
+        self.set_status(f"checking {what} in sim ..." + (" (the all-joints box takes about 30 s)" if what == "all"
+                                                         else ""))
+
+        def work() -> None:
+            try:
+                if self.checker is None:
+                    self.checker = safety.Checker(self.sessions)
+                    from simgap.sim.clearance import Clearance
+
+                    self.near = Clearance(moving=e1.DRIVEN, slack_deg=0.0)
+                trials = self.trials(what, hold, session_dir)
+                todo = [t for t in trials if not recorder.done(session_dir / t.name)]
+                checked = safety.route(todo, {}, self.checker)
+                self.q.put(("plan", Plan(what, checked, self.sessions, len(trials) - len(todo))))
+            except Exception as e:  # noqa: BLE001 - any failure is shown in the window, never lost in a thread
+                self.q.put(("error", f"check failed: {e!r}"))
+            finally:
+                self.q.put(("idle",))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_plan(self, plan: Plan, live: bool = False) -> None:
+        self.plan = plan
+        self.steps.delete(0, "end")
+        bad = {p.split(":")[0] for p in plan.checked.problems}
+        for i, step in enumerate(plan.checked.steps):
+            if isinstance(step, safety.Run):
+                traj = step.trial.trajectory
+                text = f"{step.name}  ({traj.split}, {traj.duration_s:.0f} s)"
+            else:
+                text = f"   move {step.joint} to {step.to_deg:.1f}"
+            self.steps.insert("end", ("!! " if step.name in bad else "") + text)
+            if step.name in bad:
+                self.steps.itemconfig(i, fg="red")
+        self.clock = 0.0
+        self.scale.configure(to=max(plan.total, 1e-3))
+        head = "From where the arm stands:" if live else "From the preset:"
+        self.say(head + "\n" + "\n".join(plan.lines[-2:] if not plan.checked.problems else plan.lines[-1:]))
+        if plan.skipped:
+            self.say(f"({plan.skipped} trials already recorded in this session are left out)")
+        ok = not plan.checked.problems
+        self.set_status(("check passed" if ok else "CHECK FAILED: nothing may move")
+                        + f": {len(plan.checked.steps)} steps, {plan.total / 60:.1f} min of arm time")
+        if not plan.checked.steps:
+            self.set_status("nothing to record: every trial is already in this session")
+
+    def _jump(self, _e) -> None:
+        if self.plan is None or self.running or not self.steps.curselection():
+            return
+        self.clock = self.plan.starts.get(self.steps.curselection()[0], 0.0)
+
+    def _scrub(self, value) -> None:
+        if self._scale_lock or self.plan is None or self.running:
+            return
+        self.clock = float(value)
+        self.playing = False
+        self.play_btn.configure(text="Play")
+
+    def toggle_play(self) -> None:
+        if self.running or self.plan is None:
+            return
+        self.playing = not self.playing
+        if self.playing and self.clock >= self.plan.total:
+            self.clock = 0.0
+        self.play_btn.configure(text="Pause" if self.playing else "Play")
+
+    # ---- the run -----------------------------------------------------------------------------------------------------
+
+    def on_run(self) -> None:
+        if self.busy or self.plan is None:
+            return
+        if self.plan.checked.problems:
+            messagebox.showerror("Cannot run", "The route failed its check: nothing may move.")
+            return
+        what, hold, session_dir = self.selection()
+        dry = self.dry.get()
+        if dry and not session_dir.name.endswith("_dry"):
+            session_dir = session_dir.with_name(session_dir.name + "_dry")   # simulated trials never mix with real ones
+            self.say(f"dry run: recording into {session_dir}")
+        self.run_dir = session_dir
+        if not dry and not messagebox.askokcancel(
+                "Before the arm moves",
+                "Is robotic-arm's dashboard closed?\n\nThe window will connect, read where the arm stands, check the "
+                "route from there, and ask once more before anything moves."):
+            return
+        self.busy = self.running = True
+        self.stop.clear()
+        self.playing = False
+        self._controls(False)
+        self.stop_lbl.configure(bg="#d11a1a")
+        self.live_enc = {}
+        self.tracker = None
+        if self.registration is not None and self.mocap_on.get() and not dry:
+            self.tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
+        trials = self.trials(what, hold, session_dir)
+        self.worker = threading.Thread(target=self._run, args=(trials, session_dir, dry, self.mocap_on.get() and not dry),
+                                       daemon=True)
+        self.worker.start()
+
+    def _run(self, trials: list[T.Trial], session_dir: Path, dry: bool, with_mocap: bool) -> None:
+        post = self.q.put
+        say = lambda text: post(("say", text))   # noqa: E731
+        try:
+            todo = [t for t in trials if not recorder.done(session_dir / t.name)]
+            if not todo:
+                say("every trial is already recorded in this session")
+                return
+            preset = {j: 0.0 for j in safety.ARM_JOINTS}
+            with robot.connect(dry_run=dry, start_deg=preset) as arm:
+                sessions = e1.sessions_for(arm)
+                read = arm.read_positions(list(safety.ARM_JOINTS), timeout=0.3)
+                missing = [j for j in safety.ARM_JOINTS if j not in read]
+                if missing:
+                    say(f"no encoder reading from {missing}: nothing moved")
+                    return
+                self.live_enc = {j: read[j].deg for j in safety.ARM_JOINTS}   # whole: the window reads it
+                say("The arm stands at " + ", ".join(f"{j} {self.live_enc[j]:.1f}" for j in safety.ARM_JOINTS))
+                if with_mocap:
+                    from simgap.mocap.logger import MocapLogger
+
+                    self.logger = MocapLogger().__enter__()
+                post(("status", "checking the route from where the arm stands ..."))
+                checker = self.checker if self.checker is not None else safety.Checker(sessions)
+                checked = safety.route(todo, self.live_enc, checker)
+                post(("plan_live", Plan("run", checked, sessions, len(trials) - len(todo))))
+                if checked.problems:
+                    say("CHECK FAILED from where the arm stands: nothing moved\n  " + "\n  ".join(checked.problems))
+                    return
+                answer, ready = {}, threading.Event()
+                minutes = sum(e1.step_time(s, sessions) for s in checked.steps) / 60
+                trials_n = sum(isinstance(s, safety.Run) for s in checked.steps)
+                text = (f"{'DRY RUN: simulated arm. ' if dry else ''}The arm will move for about {minutes:.0f} min: "
+                        f"{trials_n} trials into {session_dir.name}.\n\nTable clear, base screwed down, power switch "
+                        "in reach?")
+                post(("confirm", text, answer, ready))
+                while not ready.wait(0.1):
+                    if self.stop.is_set():
+                        return
+                if not answer.get("go"):
+                    say("cancelled: nothing moved")
+                    return
+                recorder.new_session(session_dir, [], arm, dry)
+                if self.logger is not None:
+                    recorder.add_to_session(session_dir, "mocap", self.logger.info())
+                post(("status", "RUNNING: STOP or Esc stops every motor"))
+
+                def on_sample(j: str, deg: float) -> None:
+                    self.live_enc[j] = deg
+
+                e1.execute(arm, sessions, checked, session_dir, self.cfg, self.logger, self.stop, on_sample,
+                           lambda i: post(("step", i)), say, dry, on_saved=lambda name: post(("saved", name)))
+                say(f"done: every trial recorded in {session_dir}")
+        except recorder.Stopped:
+            say("STOPPED: 0xF7 sent to every motor. The trials finished before the stop are kept; run again to carry "
+                "on.")
+        except robot.BusyError as e:
+            say(str(e))
+        except Exception as e:  # noqa: BLE001 - connect() already sent 0xF7; the window must say why it ended
+            say(f"run ended by an error (0xF7 sent to every motor if anything was moving): {e!r}")
+        finally:
+            if self.logger is not None:
+                self.logger.__exit__(None, None, None)
+                self.logger = None
+            post(("ended",))
+
+    def on_stop(self) -> None:
+        if self.running:
+            self.stop.set()
+            self.set_status("STOPPING ...")
+
+    def on_close(self) -> None:
+        if self.running:
+            if not messagebox.askokcancel("Quit", "A run is going: stop every motor and quit?"):
+                return
+            self.stop.set()
+            if self.worker is not None:
+                self.worker.join(timeout=5.0)
+        self.root.destroy()
+
+    # ---- every frame -------------------------------------------------------------------------------------------------
+
+    def drain(self) -> None:
+        while True:
+            try:
+                msg = self.q.get_nowait()
+            except queue.Empty:
+                return
+            kind = msg[0]
+            if kind == "plan":
+                self.show_plan(msg[1])
+            elif kind == "plan_live":
+                self.show_plan(msg[1], live=True)
+            elif kind == "say":
+                self.say(msg[1])
+            elif kind == "error":
+                self.say(msg[1])
+                self.set_status(msg[1])
+            elif kind == "status":
+                self.set_status(msg[1])
+            elif kind == "idle":
+                self.busy = False
+                self._controls(True)
+            elif kind == "step":
+                self.run_step = msg[1]
+                self.end_video()
+                step = self.plan.checked.steps[msg[1]] if self.plan is not None else None
+                if isinstance(step, safety.Run) and self.run_dir is not None:
+                    self.video_trial = step.trial.name
+                    self.video = TrialVideo(self.run_dir / "videos" / f"{step.trial.name}.partial.mp4")
+                self.steps.selection_clear(0, "end")
+                self.steps.selection_set(msg[1])
+                self.steps.see(msg[1])
+            elif kind == "confirm":
+                text, answer, ready = msg[1:]
+                answer["go"] = messagebox.askokcancel("Start the run?", text, icon="warning")
+                ready.set()
+            elif kind == "saved":
+                if self.video is not None and self.video_trial == msg[1]:
+                    self.end_video(saved=True)
+            elif kind == "ended":
+                self.end_video()
+                self.busy = self.running = False
+                self.run_step = None
+                self.stop_lbl.configure(bg="#b0b0b0")
+                self._controls(True)
+                self.set_status("run ended")
+                self.on_check()
+
+    def end_video(self, saved: bool = False) -> None:
+        """Close the trial's video: named <trial>.mp4 if its data was saved, left .partial.mp4 if not."""
+        if self.video is None:
+            return
+        video, name = self.video, self.video_trial
+        self.video = self.video_trial = None
+        final = video.path.with_name(f"{name}.mp4") if saved else None
+        path = video.close(final)
+        self.say(f"  video {path.name}: {video.frames / FPS:.0f} s" + (f", {video.dropped} frames dropped"
+                                                                       if video.dropped else ""))
+
+    def tick(self) -> None:
+        try:
+            self.drain()
+            now = time.monotonic()
+            dt, self.last = now - self.last, now
+            if self.running and self.live_enc:
+                self.show_live()
+            elif self.plan is not None and self.plan.frames:
+                self.show_preview(dt)
+            self.render()
+            if self.video is not None and self.frame is not None:
+                self.video.offer(overlay(self.frame, self.live_text))
+        finally:
+            self.root.after(int(1000 / FPS), self.tick)
+
+    def show_preview(self, dt: float) -> None:
+        plan = self.plan
+        if self.playing:
+            self.clock = min(plan.total, self.clock + dt * float(self.speed.get().rstrip("x")))
+            if self.clock >= plan.total:
+                self.playing = False
+                self.play_btn.configure(text="Play")
+        self._scale_lock = True
+        self.scale.set(self.clock)
+        self._scale_lock = False
+        t, i, into, pose = plan.at(self.clock)
+        reading = self.near.measure(self.urdf(pose)) if self.near else None
+        problem = reading.problem() if reading else None
+        self.show_arm(pose, BAD_RGBA if problem else PLAN_RGBA)
+        step = plan.checked.steps[i]
+        if self.playing:
+            self.steps.selection_clear(0, "end")
+            self.steps.selection_set(i)
+            self.steps.see(i)
+        self.time_lbl.configure(text=f"{_mmss(t)} / {_mmss(plan.total)}")
+        if isinstance(step, safety.Run):
+            traj = step.trial.trajectory
+            head = f"{step.name}\n{traj.split}, {into:5.1f} of {traj.duration_s:.1f} s"
+        else:
+            head = f"{step.name}\nmoving into position"
+        lines = [head, "", "PREVIEW (sim): the arm as the ramps would move it", ""]
+        lines += [f"{j:15s} {pose[j]:8.1f} deg" for j in e1.DRIVEN]
+        if reading:
+            low = reading.floor_link.removesuffix("_link")
+            a, b = (x.removesuffix("_link") for x in reading.gap_links)
+            lines += ["", f"lowest part   {low:10s} {reading.floor_m * 100:5.1f} cm above the table",
+                      f"closest pair  {a} / {b}  {reading.gap_m * 1000:.0f} mm"]
+        if problem:
+            lines += ["", f"TOO CLOSE: {problem}"]
+        self.info.configure(text="\n".join(lines), fg="red" if problem else "black")
+
+    def show_live(self) -> None:
+        enc = dict(self.live_enc)
+        q_enc = self.urdf(enc)
+        v = None
+        if self.tracker is not None and self.logger is not None:
+            now = time.time_ns()
+            bodies = {b: R.pose(pos, rot) for b, (t_ns, pos, rot) in self.logger.latest().items()
+                      if now - t_ns < V.STALE_S * 1e9}
+            if "base" in bodies:
+                v = self.tracker.step(bodies, q_enc)
+        if v is not None:
+            V.put(self.model, self.data, v)
+            self.model.geom_rgba[self.enc_geoms] = self.enc_rgba
+            self.model.geom_rgba[self.mc_geoms] = self.mc_rgba
+            left, right = V.text(v, self.urdf_map, "")
+            body = "\n".join(f"{a:22s}{b}" for a, b in zip(left.split("\n"), right.split("\n"), strict=False))
+        else:
+            self.show_arm(enc, None)
+            body = "\n".join(f"{j:15s} encoder {d:8.2f} deg" for j, d in enc.items())
+            if self.tracker is not None:
+                body += "\n\nOptiTrack: no base body seen yet"
+        step = ""
+        if self.plan is not None and self.run_step is not None and self.run_step < len(self.plan.checked.steps):
+            step = self.plan.checked.steps[self.run_step].name
+        self.info.configure(text=f"LIVE: blue = encoders, orange = OptiTrack\n{step}\n{body}", fg="black")
+        clock = time.strftime("%H:%M:%S")
+        self.live_text = f"{step}   {clock}\nblue = encoders, orange = OptiTrack\n\n{body}"
+
+
+def _mmss(seconds: float) -> str:
+    return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
+
+
+def main() -> None:
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
+

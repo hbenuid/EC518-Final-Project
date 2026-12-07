@@ -63,8 +63,8 @@ def arm(variant: str = C.DEFAULT_VARIANT) -> mujoco.MjSpec:
     else:
         _add_tip(spec)
     _drive(spec, C.MOTORS[variant])
-    # Self-contact between neighbouring link meshes made base_yaw drift in the setup spike (docs/sim.md). The joint
-    # limits and the safe box keep the arm clear instead.
+    # Self-contact between neighbouring link meshes made base_yaw drift in the setup spike (docs/sim.md). A real run's
+    # poses are checked against the meshes instead (simgap.sim.clearance).
     for geom in spec.geoms:
         geom.contype = geom.conaffinity = 0
     _physics_options(spec)
