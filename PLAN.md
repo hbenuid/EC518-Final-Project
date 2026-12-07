@@ -243,6 +243,9 @@ lists what it blocks.
         `configs/limits.toml` `[joint.wrist_roll]`, and the sim's ramp uses it too. Having the host ramp it instead
         was rejected (`docs/sim.md`).
       - The polling rate re-measured with 6 motors.
+      - wrist_roll: the real gripper sits half a turn from the CAD's, so the arm's 0 is URDF 178.9 (robotic-arm #221)
+        and its saved ±180 is URDF −1.1..358.9, past the URDF's ±166. Before the sim drives wrist_roll or replays the
+        real one, give it the arm's range (`constants.py`), and its hold pose the real preset.
 - [ ] R6 Gripper driver (D8). The MG996R is a PWM hobby servo, not a SERVO42D, so robotic-arm's CAN layer does not
       reach it. The microcontroller's firmware goes in robotic-arm's `software/firmware/<board>/` (D9), and the host
       side lives here. The driver keeps `AGENTS.md`'s safety rules:
@@ -257,8 +260,9 @@ lists what it blocks.
 - [x] O7 `simgap.mocap.view` (Dec 6): the arm where OptiTrack tracks it, live or replayed, beside the encoder ghost
       (live: the dashboard's UDP angle stream). Registered from the balls: Motive's definitions over NatNet against
       `markers.json`, no motion (`docs/mocap.md`). Run live at the lab Dec 6. It found the real gripper about 171°
-      round from where the URDF and the dashboard put it at wrist_roll 0 (the user confirmed OptiTrack's is right).
-      The fix is robotic-arm's, passed on Dec 6; re-check in the viewer after it.
+      round from where the URDF put it at wrist_roll 0 (the user confirmed OptiTrack's is right); robotic-arm #221
+      fixed the mapping (pinned `748e311`), leaving 6°. Against the dashboard, the shoulder reads +5.2° and the elbow
+      +7.7° (`docs/mocap.md`): for E1 to split into a constant (homing) offset and sag.
 - [ ] O6 Markers for a driven wrist. Probably none new: elbow_pitch and forearm_roll split from upper_arm → forearm,
       and wrist_pitch and wrist_roll from forearm → tip, each pair perpendicular (`docs/mocap.md`). Re-check the forearm
       balls' clearance over forearm_roll first: F2 and F3 come within 1–2.5 mm of `elbow_link` parts.

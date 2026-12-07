@@ -1,7 +1,7 @@
 # Using robotic-arm from here
 
 robotic-arm is the arm itself: its CAD, its robot description and its motor software. This repo uses it through the
-submodule `third_party/robotic-arm`, pinned to one commit (`732ce27`; the signatures below were checked there). This
+submodule `third_party/robotic-arm`, pinned to one commit (`748e311`; the signatures below were checked at `732ce27`, and nothing in the package changed since). This
 repo reads it and never edits it. A newer robotic-arm comes in only when the pin is moved on purpose (`AGENTS.md`),
 and a fix to the arm's data goes back to robotic-arm (the end of this page). Drafted by a robotic-arm session from
 its code, Dec 6, and fitted to this repo.
@@ -34,7 +34,8 @@ it.
   safe box and `configs/e1.toml` use. Its 0 is the joint homed and at its preset; its sign follows
   `config.JOINTS[...].sign`.
 - **URDF angle**: the CAD's. `settings.load().joint(name).to_urdf(deg)` = `urdf_offset_deg` + `urdf_direction` × the
-  arm angle, in degrees. `kinematics.forward(model, {joint: urdf_deg})` takes URDF angles in **degrees** (the jaws in
+  arm angle, in degrees. It can pass ±180: the real gripper sits half a turn from the CAD's, so wrist_roll's
+  0 is URDF 178.9 (robotic-arm #221), past the URDF's ±166 limit. `kinematics.forward(model, {joint: urdf_deg})` takes URDF angles in **degrees** (the jaws in
   mm) and returns each link's frame in `base_link` (metres). The sim and `simgap.mocap.register.ArmFK` take the same
   angles in **radians** (MuJoCo), from the same URDF.
 - **Counts**: the boards' encoder units. `enc.npz` stores them raw; `Joint.counts_to_deg` turns them into arm angles.
