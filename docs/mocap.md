@@ -127,11 +127,14 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 - **wrist_roll, Dec 6:** at rest near the preset, OptiTrack put wrist_roll at about URDF 169.9° where the
   dashboard's stream gave −1.1° (its 0): about 171° apart, good to a couple of degrees (the gripper's balls fit
   `markers.json` at 2.5 mm). The user checked the arm: OptiTrack's gripper matches the real one, so the ball spots are
-  right and the real gripper sits half a turn from where the URDF and the dashboard put it. Passed to robotic-arm,
-  where the fix belongs: re-bolt the gripper half a turn and re-home, or move wrist_roll's zero by about 171° (which
-  would sit near the URDF's ±166° limit). Until then the sim's and the Twin's gripper are turned the wrong way.
-- **Open, Dec 6:** the other joints are not yet compared with the dashboard at one moment. base_link's Z leans 1.6°
-  from Motive's up (the table, or Motive's ground plane).
+  right and the real gripper sits half a turn from where the URDF put it. The user chose to fix the mapping, not
+  the gripper: robotic-arm #221 moved wrist_roll's URDF offset from −1.1 to 178.9 (pinned at `748e311`).
+- **Every joint against the dashboard, Dec 6, after #221** (one pose, the arm at rest; OptiTrack minus the dashboard,
+  URDF degrees): base_yaw −0.1, shoulder_pitch +5.2, elbow_pitch +7.7, forearm_roll −2.0, wrist_pitch +0.6,
+  wrist_roll −6.0. The registration is good to about 1–2° (the ball spots), so base_yaw agrees, and the shoulder's
+  and elbow's gaps are real: a home switch that trips a few degrees from the CAD's home angle would give a constant
+  offset, sag under gravity a load-dependent one. E1's poses split the two. base_link's Z leans 1.6° from Motive's up
+  (the table, or Motive's ground plane).
 
 ## Each session
 
