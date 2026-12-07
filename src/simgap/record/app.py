@@ -6,7 +6,8 @@ arm as the encoders and OptiTrack see it, with a STOP.
 - **Pick** what to record (a joint's E1 trials, the all-joints set, the sync move or the rest) and the session
   folder, then **Check**: the run's route is laid out and checked in sim (simgap.record.safety): the dashboard's
   limits, speed and ramp, the table, the arm itself, the torque. Trials the session already has are left out.
-- **Preview**: the arm moves through the route as the drivers' ramps would move it. Drag the timeline, click a step
+- **Preview**: the arm moves through the route as the drivers' ramps would move it. During a run the timeline
+  follows the run, and the panel gives the step, the seconds into it, the run's time and the clock. Drag the timeline, click a step
   in the list, or Play (space) at the speed chosen. Drag in the view to turn it, scroll to zoom. The arm turns red
   where a part comes too close.
 - **Run on arm and record**: closes nothing for you. Close robotic-arm's dashboard first: only one program may use
@@ -165,6 +166,8 @@ class App:
         self.tracker: V.Tracker | None = None
         self.registration = newest_registration()
         self.run_step: int | None = None
+        self.run_step_at: float = 0.0                    # monotonic time the running step began
+        self.run_started: float = 0.0                    # monotonic time the run's first step began
         self.run_dir: Path | None = None                 # the running session's folder
         self.video: TrialVideo | None = None
         self.video_trial: str | None = None
@@ -275,7 +278,7 @@ class App:
         self._scale_lock = False
         self.scale = ttk.Scale(bar, from_=0.0, to=1.0, orient="horizontal", command=self._scrub)
         self.scale.pack(side="left", fill="x", expand=True, padx=6)
-        self.time_lbl = ttk.Label(bar, text="0:00 / 0:00", width=14)
+        self.time_lbl = ttk.Label(bar, text="0:00.0 / 0:00.0", width=20)
         self.time_lbl.pack(side="left")
 
         run = ttk.Frame(r, padding=6)
@@ -591,6 +594,9 @@ class App:
                 self._controls(True)
             elif kind == "step":
                 self.run_step = msg[1]
+                self.run_step_at = time.monotonic()
+                if msg[1] == 0:
+                    self.run_started = self.run_step_at
                 self.end_video()
                 step = self.plan.checked.steps[msg[1]] if self.plan is not None else None
                 if isinstance(step, safety.Run) and self.run_dir is not None:
@@ -660,7 +666,7 @@ class App:
             self.steps.selection_clear(0, "end")
             self.steps.selection_set(i)
             self.steps.see(i)
-        self.time_lbl.configure(text=f"{_mmss(t)} / {_mmss(plan.total)}")
+        self.time_lbl.configure(text=f"{_clock(t)} / {_clock(plan.total)}")
         if isinstance(step, safety.Run):
             traj = step.trial.trajectory
             head = f"{step.name}\n{traj.split}, {into:5.1f} of {traj.duration_s:.1f} s"
@@ -698,16 +704,40 @@ class App:
             body = "\n".join(f"{j:15s} encoder {d:8.2f} deg" for j, d in enc.items())
             if self.tracker is not None:
                 body += "\n\nOptiTrack: no base body seen yet"
-        step = ""
+        step, progress = "", ""
+        wall = time.strftime("%H:%M:%S")
         if self.plan is not None and self.run_step is not None and self.run_step < len(self.plan.checked.steps):
             step = self.plan.checked.steps[self.run_step].name
-        self.info.configure(text=f"LIVE: blue = encoders, orange = OptiTrack\n{step}\n{body}", fg="black")
-        clock = time.strftime("%H:%M:%S")
-        self.live_text = f"{step}   {clock}\nblue = encoders, orange = OptiTrack\n\n{body}"
+            into, length, at = self.run_progress()
+            self.follow(at)
+            progress = (f"step {self.run_step + 1} of {len(self.plan.checked.steps)}: {into:6.1f} / {length:.1f} s   "
+                        f"run {_clock(time.monotonic() - self.run_started)} (plan {_clock(at)} / "
+                        f"{_clock(self.plan.total)})   {wall}")
+        self.info.configure(text=f"LIVE: blue = encoders, orange = OptiTrack\n{step}\n{progress}\n{body}",
+                            fg="black")
+        self.live_text = f"{step}\n{progress or wall}\nblue = encoders, orange = OptiTrack\n\n{body}"
+
+    def run_progress(self) -> tuple[float, float, float]:
+        """The running step: (seconds into it, its planned length, where that puts the run on the plan's
+        timeline). A step that runs past its planned length holds the timeline at its end."""
+        plan, i = self.plan, self.run_step
+        start = plan.starts.get(i, 0.0)
+        end = plan.starts.get(i + 1, plan.total)
+        into = time.monotonic() - self.run_step_at
+        return into, end - start, start + min(into, end - start)
+
+    def follow(self, at: float) -> None:
+        """The timeline and its clock, following the run."""
+        self.clock = at
+        self._scale_lock = True
+        self.scale.set(at)
+        self._scale_lock = False
+        self.time_lbl.configure(text=f"{_clock(at)} / {_clock(self.plan.total)}")
 
 
-def _mmss(seconds: float) -> str:
-    return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
+def _clock(seconds: float) -> str:
+    """m:ss.s"""
+    return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
 
 
 def main() -> None:
