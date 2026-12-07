@@ -43,6 +43,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from simgap.mocap import register as R
 from simgap.mocap import view as V
 from simgap.record import e1, recorder, safety
+from simgap.record import guard as G
 from simgap.record import trajectories as T
 from simgap.robot import arm as robot
 
@@ -167,6 +168,7 @@ class App:
         self.registration = newest_registration()
         self.run_step: int | None = None
         self.run_step_at: float = 0.0                    # monotonic time the running step began
+        self.guard_reason: str | None = None             # why the live guard stopped the run, if it did
         self.run_started: float = 0.0                    # monotonic time the run's first step began
         self.run_dir: Path | None = None                 # the running session's folder
         self.video: TrialVideo | None = None
@@ -512,12 +514,33 @@ class App:
                 def on_sample(j: str, deg: float) -> None:
                     self.live_enc[j] = deg
 
-                e1.execute(arm, sessions, checked, session_dir, self.cfg, self.logger, self.stop, on_sample,
-                           lambda i: post(("step", i)), say, dry, on_saved=lambda name: post(("saved", name)))
+                self.guard_reason = None
+                watching = threading.Event()
+                if self.logger is not None and self.registration is not None:
+                    guard = G.LiveGuard(self.registration, self.settings, self.urdf_map, e1.moving_for(what))
+                    guard.clearance.measure(guard.urdf(self.live_enc))   # builds what it measures with, before moving
+                    watching.set()
+                    threading.Thread(target=self._watch, args=(guard, watching, post), daemon=True).start()
+                    say(f"live guard on: stops the run if OptiTrack sees a part within {G.FLOOR_TRIP_M * 100:g} cm "
+                        f"of the table or {G.GAP_TRIP_M * 1000:g} mm of another, or a joint {G.DRIFT_DEG:g} deg from "
+                        "its encoder")
+                elif not dry:
+                    say("warning: no live guard (OptiTrack off or not registered)")
+                try:
+                    e1.execute(arm, sessions, checked, session_dir, self.cfg, self.logger, self.stop, on_sample,
+                               lambda i: post(("step", i)), say, dry, on_saved=lambda name: post(("saved", name)))
+                finally:
+                    watching.clear()
                 say(f"done: every trial recorded in {session_dir}")
         except recorder.Stopped:
-            say("STOPPED: 0xF7 sent to every motor. The trials finished before the stop are kept; run again to carry "
-                "on.")
+            if self.guard_reason:
+                say(f"STOPPED BY THE LIVE GUARD: {self.guard_reason}. 0xF7 sent to every motor. Look at the arm "
+                    "before running again; the trials finished before the stop are kept.")
+            else:
+                say("STOPPED: 0xF7 sent to every motor. The trials finished before the stop are kept; run again to "
+                    "carry on.")
+        except recorder.BoardSilent as e:
+            say(f"STOPPED: {e}. 0xF7 sent to every motor. The trials finished before the stop are kept.")
         except robot.BusyError as e:
             say(str(e))
         except Exception as e:  # noqa: BLE001 - connect() already sent 0xF7; the window must say why it ended
@@ -527,6 +550,25 @@ class App:
                 self.logger.__exit__(None, None, None)
                 self.logger = None
             post(("ended",))
+
+    def _watch(self, guard: G.LiveGuard, watching: threading.Event, post) -> None:
+        """The live guard's loop, while the run moves the arm: on a reason, or if the guard itself fails, stop."""
+        while watching.is_set() and not self.stop.is_set():
+            logger = self.logger
+            if logger is None:
+                return
+            now = time.time_ns()
+            bodies = {b: R.pose(p, q) for b, (t_ns, p, q) in logger.latest().items() if now - t_ns < V.STALE_S * 1e9}
+            try:
+                reason = guard.check(bodies, dict(self.live_enc))
+            except Exception as e:  # noqa: BLE001 - a guard that cannot check stops the run rather than go blind
+                reason = f"the live guard failed: {e!r}"
+            if reason:
+                self.guard_reason = reason
+                self.stop.set()
+                post(("status", "STOPPED BY THE LIVE GUARD"))
+                return
+            time.sleep(G.PERIOD_S)
 
     def _encoders_agree_with_optitrack(self, say) -> bool:
         """Before anything moves: the encoder angles against OptiTrack's (V.disagreements). False, with the reason
