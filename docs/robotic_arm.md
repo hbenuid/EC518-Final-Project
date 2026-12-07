@@ -1,7 +1,7 @@
 # Using robotic-arm from here
 
 robotic-arm is the arm itself: its CAD, its robot description and its motor software. This repo uses it through the
-submodule `third_party/robotic-arm`, pinned to one commit (`748e311`; the signatures below were checked at `732ce27`, and nothing in the package changed since). This
+submodule `third_party/robotic-arm`, pinned to one commit (`29451b2`; the signatures below were checked at `732ce27`, and nothing in the package changed since). This
 repo reads it and never edits it. A newer robotic-arm comes in only when the pin is moved on purpose (`AGENTS.md`),
 and a fix to the arm's data goes back to robotic-arm (the end of this page). Drafted by a robotic-arm session from
 its code, Dec 6, and fitted to this repo.
