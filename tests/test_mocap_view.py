@@ -104,11 +104,11 @@ def test_the_tracker_shows_no_gap_when_optitrack_agrees_and_sees_the_base_move(f
 
 def test_text_reads_in_the_arm_s_own_degrees(fk):
     reg = R.solve([R.Sample(bodies_at(fk, q), q) for q in sweeps()], fk)
-    q = dict(base_yaw=0.2, shoulder_pitch=0.8, elbow_pitch=1.0, **HELD)
+    q = dict(base_yaw=0.2, shoulder_pitch=-0.8, elbow_pitch=1.0, **HELD)   # the arm's -88.6, inside its range
     left, right = V.text(V.Tracker(reg, fk).step(bodies_at(fk, q), q), URDF_MAP, "test")
     row = left.split("\n").index("shoulder_pitch")
     encoder = float(right.split("\n")[row].split()[0])
-    assert encoder == pytest.approx((math.degrees(0.8) + 134.41) / -1.0, abs=0.01)
+    assert encoder == pytest.approx((math.degrees(-0.8) + 134.41) / -1.0, abs=0.01)
     assert V.arm_deg("elbow_pitch", math.radians(89.41 - 20.0), URDF_MAP) == pytest.approx(20.0)
 
 
@@ -221,3 +221,11 @@ def test_the_dashboard_s_angles_feed_the_ghost(fk):
     assert v.gaps and all(mm < 1e-3 for mm, _ in v.gaps.values())
     left, right = V.text(v, URDF_MAP, "x")
     assert right.split("\n")[left.split("\n").index("elbow_pitch")].split()[0] == "-"
+
+
+def test_arm_degrees_wrap_where_a_map_passes_half_a_turn():
+    """wrist_roll's map puts the arm's 0 at URDF 178.9 deg; a reading just past it must not come out near -360."""
+    urdf_map = {"wrist_roll": (178.9, 1.0)}
+    assert V.arm_deg("wrist_roll", math.radians(-179.0), urdf_map) == pytest.approx(2.1)
+    assert V.arm_deg("wrist_roll", math.radians(170.0), urdf_map) == pytest.approx(-8.9)
+    assert V.wrap_deg(180.0) == 180.0 and V.wrap_deg(-180.0) == 180.0 and V.wrap_deg(190.0) == pytest.approx(-170.0)
