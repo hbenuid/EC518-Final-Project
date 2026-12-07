@@ -34,11 +34,14 @@ max_accel_mm_s2 = 200.0
 # robotic-arm's dashboard shows them, counted from each joint's saved home angle), not the URDF's. simgap.robot refuses
 # to move a joint without an entry here, and robotic_arm checks the arm's saved limits (arm_settings.json) on top.
 # Chosen Dec 5 inside both the arm's saved limits and the URDF's range under the Twin's map (arm_settings.json
-# urdf_offset_deg / urdf_direction at robotic-arm 7a6d93e: shoulder URDF = -132.42 - arm, elbow URDF = 89.41 - arm), so
-# the sim can replay every trial; 5 deg in from the tighter end. The shoulder's preset (0, upper arm level over the
-# base's back) is URDF -132.42, past the URDF's -120: the box starts at -17.5. Whether the arm holds itself depends on
-# the other joints, so `simgap.record.e1 plan` checks every E1 target and hold pose in sim (`actuator.holdable`).
+# urdf_offset_deg / urdf_direction), so the sim can replay every trial; 5 deg in from the tighter end. The map at
+# robotic-arm 898194f: shoulder URDF = -134.41 - arm, elbow URDF = 89.41 - arm. The shoulder's preset (0, upper arm level
+# over the base's back) is URDF -134.41, past the URDF's -120: the box starts at -19.5. Dec 6: the shoulder's home was
+# re-set on the arm (home_deg -1.41 -> -3.40, offset -132.42 -> -134.41), so the same physical pose now reads 1.99 deg
+# lower; the box's upper end moved -17.5 -> -19.5 to stay at the same physical place (URDF -114.9). Its lower end
+# stays at -145, now 7 deg in from the arm's saved -152.02. Whether the arm holds itself depends on the other joints,
+# so `simgap.record.e1 plan` checks every E1 target and hold pose in sim (`actuator.holdable`).
 [safe_box]
 base_yaw = [-170.0, 170.0]
-shoulder_pitch = [-145.0, -17.5]
+shoulder_pitch = [-145.0, -19.5]
 elbow_pitch = [-49.4, 82.1]

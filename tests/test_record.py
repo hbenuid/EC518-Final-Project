@@ -118,7 +118,7 @@ def test_e1_poses_are_inside_the_urdf_and_holdable(plans):
 
 
 def test_the_sim_check_catches_the_preset_pose():
-    """The shoulder's preset (arm 0 deg) is URDF -132.42, past the URDF's -120: the sim cannot replay it."""
+    """The shoulder's preset (arm 0 deg) is URDF -134.41, past the URDF's -120: the sim cannot replay it."""
     pytest.importorskip("mujoco")
     from simgap.record.e1 import check_in_sim
 
@@ -178,7 +178,7 @@ def test_frames_to_one_board_stay_a_millisecond_apart():
 def test_new_session_records_the_configs_and_the_map(tmp_path):
     with robot.connect(dry_run=True) as arm:
         s = recorder.new_session(tmp_path / "2026-12-06_test", ["a", "b"], arm, dry_run=True)
-    assert s["arm_settings"]["joints"]["shoulder_pitch"]["urdf_offset_deg"] == pytest.approx(-132.42)
+    assert s["arm_settings"]["joints"]["shoulder_pitch"]["urdf_offset_deg"] == pytest.approx(-134.41)
     assert "[safe_box]" in s["limits_toml"] and "[sine_test]" in s["e1_toml"]
     assert json.loads((tmp_path / "2026-12-06_test" / "session.json").read_text())["people"] == ["a", "b"]
 

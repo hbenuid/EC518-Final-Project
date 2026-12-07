@@ -108,7 +108,9 @@ The manual is in `docs/papers/` and on
   `PLAN.md`.
 - **Which CAN id drives which joint is not confirmed** (`cad/docs/open_issues.md` "Not confirmed"). `config.py`'s
   `JOINTS` lists all six joints with the CAD's reductions, hard limits and home angles. Its CAN ids (1–6 in chain
-  order) and every `sign` (+1) are placeholders, and the boards' MKS firmware is not known. This repo keeps its own
+  order) are placeholders, and the boards' MKS firmware is not known. Its signs, at the pinned `898194f`: base_yaw −1,
+  measured; forearm_roll and wrist_pitch −1, the user's call on the arm (their + jog turned the other way); the rest +1,
+  placeholders. This repo keeps its own
   joint map (`src/simgap/robot/`) until E0 confirms it on the bench, and the measured values go back upstream to
   `config.py` (PLAN.md A4).
 
