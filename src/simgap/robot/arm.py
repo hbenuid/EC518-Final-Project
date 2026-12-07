@@ -11,13 +11,15 @@
 - **Dry run.** `connect(dry_run=True)` puts simulated MKS boards (robotic_arm.fake, simulate=True) on an in-process
   bus and prints every motion frame instead of reaching the arm.
 
-Before a session: power on, home every joint in robotic-arm's dashboard (until homing or Set zero, a board's 0x31
-reads and its 0xF5 coordinate count from different zeros), then close the dashboard: one program owns the adapter.
+Before a session: power on, home all six joints in robotic-arm's dashboard, then close the dashboard: one program
+owns the adapter. `connect` refuses to move anything until that homing holds (Arm.check_homing), and nothing here
+ever homes or zeroes a board (AGENTS.md).
 """
 
 from __future__ import annotations
 
 import math
+import tempfile
 import time
 import tomllib
 from collections.abc import Iterator
@@ -122,12 +124,18 @@ def find_port() -> str:
 @contextmanager
 def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool = False,
             start_deg: dict[str, float] | None = None) -> Iterator[Arm]:
-    """The arm on its bus, stopped with 0xF7 to every mapped board on Ctrl+C or any exception.
+    """The arm on its bus, checked homed, stopped with 0xF7 to every mapped board on Ctrl+C or any exception.
+
+    Nothing moves unless the user homed all six joints in the dashboard and that homing still holds
+    (robotic_arm's Arm.check_homing, against the homing record the dashboard writes): otherwise HomingError, before
+    any motion. On the way out the encoders' last readings go back to the record (Arm.save_homing), so the dashboard
+    started next keeps the homing.
 
     `dry_run`: simulated boards instead (robotic_arm.fake), each joint starting at `start_deg` (default 0), and every
-    motion frame printed. `channel`: the adapter (slcan: its serial port, found if None; socketcan: can0).
+    motion frame printed. They get a homing record of their own in a temporary folder: a dry run never reads or
+    writes the user's. `channel`: the adapter (slcan: its serial port, found if None; socketcan: can0).
     """
-    fake = None
+    fake, scratch = None, None
     if dry_run:
         from robotic_arm.fake import FakeBoard, FakeBoards
 
@@ -140,19 +148,41 @@ def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool 
             channel = find_port()
         can = GappedCAN(channel, interface)
     try:
-        arm = Arm(can)
-        arm.fake = fake   # the simulated boards of a dry run (None on the arm): tests read what they received
         if fake is not None:
+            scratch = tempfile.TemporaryDirectory(prefix="simgap-dry-homing-")
+            arm = Arm(can, homing_path=Path(scratch.name) / "homing.json")
             for name, deg in (start_deg or {}).items():
                 joint = arm.joints[name]
                 fake.boards[joint.config.can_id].position = joint.deg_to_counts(deg)
+            _home_the_fakes(arm, fake)
+        else:
+            arm = Arm(can)
+        arm.fake = fake   # the simulated boards of a dry run (None on the arm): tests read what they received
+        arm.check_homing()   # HomingError, nothing moved, unless the user's homing holds
         try:
             yield arm
         except BaseException:
             stopped = arm.emergency_stop()
             print(f"emergency stop (0xF7) sent: {stopped}")
             raise
+        finally:
+            arm.save_homing()
     finally:
         can.close()
         if fake is not None:
             fake.close()
+        if scratch is not None:
+            scratch.cleanup()
+
+
+def _home_the_fakes(arm: Arm, fake) -> None:
+    """A dry run's homing record: every simulated board homed where it stands, as the dashboard's homing would
+    leave a real one (its zero at the switch, so the joint reads its home angle there)."""
+    from robotic_arm import homing
+
+    at = time.strftime("%Y-%m-%dT%H:%M:%S")
+    record = {}
+    for c in JOINTS:
+        board = fake.boards[c.can_id]
+        record[c.name] = homing.Homed(c.can_id, c.sign, 0, board.position + board.encoder_offset, "dry run", at)
+    homing.save(record, arm.homing_path)

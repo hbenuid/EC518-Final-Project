@@ -216,3 +216,20 @@ def test_mocap_parse_rejects_what_is_not_a_pose():
     for bad in (b"{}", b'{"pos": [1, 2], "rot": [0, 0, 0, 1]}', b"[]"):
         with pytest.raises(ValueError):
             parse(bad)
+
+
+def test_a_dry_run_passes_the_homing_check_on_its_own_record(monkeypatch, tmp_path):
+    """connect() checks the homing before anything moves (robotic_arm's Arm.check_homing); a dry run's simulated
+    boards are homed in a temporary record, so the user's record is never read or written."""
+    from robotic_arm import homing
+    from robotic_arm.arm import HomingError
+    from robotic_arm.motor_driver import Cmd as C
+
+    users = tmp_path / "users-homing.json"
+    monkeypatch.setattr(homing, "default_path", lambda fake=False: users)
+    with robot.connect(dry_run=True, start_deg={"base_yaw": 12.0}) as arm:
+        assert arm.homed and arm.homing_path != users
+        assert arm.read_positions(["base_yaw"])["base_yaw"].deg == pytest.approx(12.0, abs=0.01)
+        with pytest.raises(HomingError, match="is the user's"):
+            arm.send_all(bytes([C.GO_HOME]))
+    assert not users.exists()
