@@ -295,7 +295,7 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
   `--overrides='{"nworld": 64, "max_iterations": 5}'`. On SCC a run takes 7–16 min, depending on the GPU
   (`docs/scc.md`).
 - **First training (Nov 17, SCC, seeds 0–2, `runs/reach3[_dr]_s<seed>`, the `full` variant, robotic-arm pin
-  `e138052`).** The current pin, `8092565`, moved link masses by ≤ 4 g. All six converge. The
+  `e138052`).** The later pin `8092565` moved link masses by ≤ 4 g. All six converge. The
   fine-reach term levels off by iteration 750–1000, and mean return flattens with it. The hold-margin and below-table
   penalties stay near zero. As in the tracking table, these are the trainer's own numbers: the median over the last
   40 iterations, with the stochastic policy, in the task's own sim.
