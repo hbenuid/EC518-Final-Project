@@ -7,9 +7,10 @@ host = "rasticvm.internal"
 port = 1883
 
 # Our rigid bodies (docs/mocap.md "Rigid bodies") and the topic each arrives on: rb/<its Motive name>. The lab is shared,
-# so the Motive names carry an arm_ prefix. [PROPOSED Dec 5: name the bodies so in Motive, or change these to match.]
+# so the Motive names carry an arm_ prefix. Name the bodies exactly so in Motive. Chosen Dec 6, with the balls glued on
+# (robotic-arm cad/robot/markers.json): no shoulder_link or elbow_link body; the forearm reads the elbow.
 [bodies]
-base = "rb/arm_base"
-shoulder = "rb/arm_shoulder"
-upper_arm = "rb/arm_upper_arm"
-tip = "rb/arm_tip"
+base = "rb/arm_base"            # B1-B5, base_link
+upper_arm = "rb/arm_upper_arm"  # U1-U3, upper_arm_link
+forearm = "rb/arm_forearm"      # F1-F3, forearm_link
+tip = "rb/arm_tip"              # G1-G3, wrist_roll_link (the gripper's body)
