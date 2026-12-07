@@ -123,10 +123,16 @@ class Tracker:
 # ---- the text beside the view ----------------------------------------------------------------------------------------
 
 
+def wrap_deg(deg: float) -> float:
+    """An angle in (-180, 180]."""
+    return -((-deg + 180.0) % 360.0 - 180.0)
+
+
 def arm_deg(joint: str, rad: float, urdf_map: dict[str, tuple[float, float]]) -> float:
-    """A URDF angle as the arm's own degrees (the dashboard's), through the saved map (offset, direction)."""
+    """A URDF angle as the arm's own degrees (the dashboard's), through the saved map (offset, direction), in
+    (-180, 180]: wrist_roll's map (robotic-arm #221, offset 178.9) puts its URDF angle past +-180."""
     offset, direction = urdf_map.get(joint, (0.0, 1.0))
-    return (math.degrees(rad) - offset) / direction
+    return wrap_deg((math.degrees(rad) - offset) / direction)
 
 
 def text(v: View, urdf_map: dict[str, tuple[float, float]], head: str) -> tuple[str, str]:
@@ -137,7 +143,7 @@ def text(v: View, urdf_map: dict[str, tuple[float, float]], head: str) -> tuple[
             right.append(f"     -     {mo:9.2f}")
         else:
             en = arm_deg(j, v.q_enc[j], urdf_map)
-            right.append(f"{en:8.2f}  {mo:9.2f}  {mo - en:+6.2f}")
+            right.append(f"{en:8.2f}  {mo:9.2f}  {wrap_deg(mo - en):+6.2f}")
         left.append(j + ("" if j in R.DRIVEN else " (held)"))
     left += ["", "off-axis"]
     right += ["", ""]
