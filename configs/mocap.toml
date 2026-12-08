@@ -12,6 +12,6 @@ port = 1883
 # pane, Dec 6).
 [bodies]
 base = "rb/arm_base"            # B1-B5, base_link
-upper_arm = "rb/arm_upper_arm"  # U1-U3, upper_arm_link
-forearm = "rb/arm_forearm"      # F1-F3, forearm_link
-tip = "rb/arm_tip"              # G1-G3, wrist_roll_link (the gripper's body)
+upper_arm = "rb/arm_upper_arm"  # U1-U6, upper_arm_link
+forearm = "rb/arm_forearm"      # F1-F4, forearm_link
+tip = "rb/arm_tip"              # G1-G4, wrist_roll_link (the gripper's body)
