@@ -4,12 +4,14 @@ the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
     uv run python -m simgap.record.policy_app [--checkpoint runs/posedash_dr_s0/model_2999.pt]
         [--targets configs/pose_targets.toml]
 
-- **Pick** the policy (a checkpoint; empty: an untrained one, for dry runs), the targets (P3's
-  configs/pose_targets.toml and one of its runs: test-01 ... test-10, train-1 ... train-6; empty: three of the task's
-  own bank targets, for dry runs) and the session folder, then **Check**: the policy runs
-  in sim from the dashboard's preset through the targets and back (`simgap.record.policy.plan`), and every pose of it
-  is checked (the dashboard's limits, the torque, 5 cm off the table, 1 cm between parts, the driven joints 10 deg
-  either side). The first check also starts the clearance workers and builds the policy: a minute or two.
+- **Pick** the policy (a checkpoint, by default the chosen DR policy v4b; empty: an untrained one, for dry runs), the
+  targets (P3's configs/pose_targets.toml and one of its runs: test-01 ... test-10, train-1 ... train-6; empty: three
+  of the task's own bank targets, for dry runs) and the session folder, then **Check**: the policy runs in sim from
+  the dashboard's preset through the targets (`simgap.record.policy.plan`), asked as often as it was trained to be
+  (every 0.1 s for v4b), and every pose of it is checked (the dashboard's limits, the torque, 5 cm off the table,
+  1 cm between parts, the driven joints 10 deg either side). With "back to the start", so are the one-joint moves
+  that bring the arm back to the preset afterwards. The first check also starts the clearance workers and builds the
+  policy: a minute or two.
 - **Preview**: the green arm is the sim's, moving as the policy moves it, and the orange ball with its bars is the
   target. Drag the timeline, click a target in the list, or Play (space) at the speed chosen.
 - **Run on arm and record**: close robotic-arm's dashboard first (one program on the CAN adapter). The window
@@ -49,9 +51,15 @@ REPO = A.REPO
 MONO = A.MONO
 
 
+# The DR policy the user chose on Dec 8, after its video (PLAN.md P2): v4b, deciding 10 times a second.
+CHOSEN = Path("runs") / "posedash_v4b_dr_s0" / "model_799.pt"
+
+
 def newest_checkpoint() -> Path | None:
-    """The newest ArmReachPoseDash-DR checkpoint in runs/, if any."""
-    found = sorted((REPO / "runs").glob("posedash_dr*/model_*.pt"), key=lambda p: p.stat().st_mtime)
+    """The chosen DR policy (CHOSEN) if this checkout has it, else the newest pose-reach DR checkpoint in runs/."""
+    if (REPO / CHOSEN).exists():
+        return REPO / CHOSEN
+    found = sorted((REPO / "runs").glob("posedash*dr*/model_*.pt"), key=lambda p: p.stat().st_mtime)
     return found[-1] if found else None
 
 
@@ -434,7 +442,7 @@ class PolicyApp(A.App):
                 answer, ready = {}, threading.Event()
                 text = (f"{'DRY RUN: simulated arm. ' if dry else ''}The policy will drive the arm for "
                         f"{prev.total_s:.0f} s through {len(prev.targets)} targets"
-                        + (" (the last brings it back to where it stands)" if back else "")
+                        + (", then each joint goes back to where it stands now, one at a time" if back else "")
                         + f", into {session_dir.name}.\n\nTable clear, base screwed down, power switch in reach?")
                 post(("confirm", text, answer, ready))
                 while not ready.wait(0.1):
@@ -468,7 +476,8 @@ class PolicyApp(A.App):
                     P.record(arm, sessions, policy, prev, check, session_dir, method, settings=self.settings,
                              dry_run=dry, stop=self.stop, on_sample=on_sample, on_step=on_step, mocap=self.logger,
                              say=say, on_start=lambda name: post(("video", name)),
-                             on_saved=lambda name: post(("saved", name)))
+                             on_saved=lambda name: post(("saved", name)), checker=self.checker_for(),
+                             on_back=lambda: self._backing(post))
                 finally:
                     watching.clear()
                 say(f"done: recorded into {session_dir}")
@@ -492,6 +501,11 @@ class PolicyApp(A.App):
                 self.logger.__exit__(None, None, None)
                 self.logger = None
             post(("ended",))
+
+    def _backing(self, post) -> None:
+        """The policy's part is over: the joints go back one at a time, so there is no preview to show or follow."""
+        self.preview_row = None
+        post(("status", "MOVING BACK to the start, one joint at a time: STOP or Esc stops every motor"))
 
     # ---- every frame -------------------------------------------------------------------------------------------------
 

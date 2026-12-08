@@ -3,9 +3,10 @@
 The recording window for it (`simgap.record.policy_app`) is the usual way: it shows the arm as the encoders, OptiTrack
 and the sim preview see it, with a STOP. These are the same steps from a terminal:
 
-    uv run python -m simgap.record.policy preview --checkpoint runs/posedash_dr_s0/model_2999.pt --bank 3
-    uv run python -m simgap.record.policy run --checkpoint runs/posedash_dr_s0/model_2999.pt \
-        --targets configs/pose_targets.toml --split train --session data/2026-12-08_e2 --method dr --dry-run
+    uv run python -m simgap.record.policy preview --checkpoint runs/posedash_v4b_dr_s0/model_799.pt \
+        --targets configs/pose_targets.toml --run test-03
+    uv run python -m simgap.record.policy run --checkpoint runs/posedash_v4b_dr_s0/model_799.pt \
+        --targets configs/pose_targets.toml --run train-1 --session data/2026-12-08_e2 --method dr --dry-run
 
 Every POLICY_DT (20 ms) the loop:
 1. reads the six encoders (one batched 0x31) and maps them to URDF radians through the dashboard's saved map
@@ -14,18 +15,22 @@ Every POLICY_DT (20 ms) the loop:
    finite difference, `VelocityFilter`: the sim gives the true one), tip_to_target, target, target_rot,
    rot_to_target, last_action (the raw policy action). The tip comes from the angles a physics substep back
    (q - qd x 2 ms), as the env's does: MuJoCo computes the tip before it integrates the step;
-3. asks the policy for its action, each joint's speed as a share of its dashboard speed, and moves each joint's
-   target by action x speed x 20 ms inside `tasks.dash_bounds()` (`SpeedTargets`, the twin of
-   `components.VelocityTargets`; the targets start at the encoders' angles, and an action under the dead zone,
-   0.2, holds still);
+3. asks the policy for its action, each joint's speed as a share of its dashboard speed, as often as the policy's task
+   does (`tasks.decide_every`: every 0.1 s for ArmReachPoseDash10, which the DR policy v4b was trained in, holding the
+   action in between), and moves each joint's target by action x speed x 20 ms inside `tasks.dash_bounds()`
+   (`SpeedTargets`, the twin of `components.VelocityTargets`; the targets start at the encoders' angles, and an
+   action under the dead zone, 0.2, holds still);
 4. sends each joint whose target moved (0xF5) at the dashboard's saved speed and ramp, inside its Min / Max.
 
 Safety (PLAN.md D12, AGENTS.md):
 - **Before anything moves**, the same policy runs in sim (`preview`: nominal ArmReachPoseDash, `PreviewSim`) from
-  where the arm stands through the same targets, and then back to where it started (`with_back`: the start pose is
-  the last target), and every pose of it is checked (`check_preview`, as simgap.record.safety checks a route): the
-  dashboard's limits, the torque, 5 cm off the table, 1 cm between parts, the driven joints 10 deg either side too.
-  One failure and nothing moves.
+  where the arm stands through the same targets, and every pose of it is checked (`check_preview`, as
+  simgap.record.safety checks a route): the dashboard's limits, the torque, 5 cm off the table, 1 cm between parts,
+  the driven joints 10 deg either side too. The way back is checked too (`way_back`). One failure and nothing moves.
+- **The way back** (the user's call, Dec 8): after its targets, each joint goes back to where the run started (the
+  preset), one at a time, at the dashboard's speed and ramp, as E1's moves into position do, not by the policy. It is
+  checked from where the preview ends before anything moves, and again from where the arm really stops before it
+  moves back (`come_back`); if that fails, nothing moves and the arm is brought back from the dashboard.
 - **While it runs**, the run stops (0xF7 to every board, `Strayed`) when the arm leaves the preview's path by more
   than TRACK_DEG on any joint. The real arm may lag the sim, so its pose is compared with every preview pose from LAG_S
   before to LEAD_S after the same moment, and the closest counts (`Preview.match`): an arm on the preview's path but
@@ -76,8 +81,8 @@ VEL_TAU = 0.03      # s, the encoder velocity's low-pass: about 1.5 policy steps
 LOAD_TOLERANCE = 0.04
 CMD_TIMEOUT_S = 0.05   # how long a step waits for the boards to accept its 0xF5s (robotic_arm's default is 1 s)
 DRY_BANK = 64       # bank poses dry runs draw targets from (the whole bank takes minutes to build)
-SPLITS = ("train", "test", "none")
-OBS_SIZE = 36       # the policy's observation: 6 + 6 + 3 + 3 + 6 + 6 + 6   # "none": a target from the bank, for dry runs and previews only (P3 not written)
+SPLITS = ("train", "test", "none")   # "none": a bank target, for dry runs and previews only
+OBS_SIZE = 36       # the policy's observation: 6 + 6 + 3 + 3 + 6 + 6 + 6
 
 
 # ---- targets ------------------------------------------------------------------------------------------------------
@@ -237,9 +242,28 @@ class VelocityFilter:
         return self.v.copy()
 
 
+def trained_env(checkpoint: Path | None) -> str:
+    """The task a checkpoint was trained in, from its run's log (runs/<run>.log, the trainer's --env=), else
+    POLICY_ENV."""
+    if checkpoint is None:
+        return POLICY_ENV
+    log = Path(checkpoint).resolve().parent.with_suffix(".log")
+    if log.exists():
+        import re
+
+        with log.open(errors="replace") as f:
+            found = re.search(r"--env=(\S+)", f.read(4096))
+        if found:
+            return found.group(1)
+    return POLICY_ENV
+
+
 class Policy:
     """A trained checkpoint's mean action (its observation normalisation inside), one observation at a time.
-    checkpoint None: an untrained policy of the right shapes, for dry runs before training ends."""
+    checkpoint None: an untrained policy of the right shapes, for dry runs before training ends.
+
+    `every`: the policy steps (POLICY_DT) each of its actions is held, from the task it was trained in
+    (`tasks.decide_every`): 5 for ArmReachPoseDash10, which decides every 0.1 s; 1 otherwise."""
 
     def __init__(self, checkpoint: Path | None, device: str = "cpu", env_id: str = POLICY_ENV):
         from mujoco_playground._src.rl.rsl_rl import checkpoint as checkpoints
@@ -253,6 +277,8 @@ class Policy:
         wrapped.close()
         self.checkpoint = None if checkpoint is None else Path(checkpoint)
         self.device = device
+        self.trained_in = trained_env(checkpoint)
+        _, self.every = tasks.decide_every(self.trained_in)
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
         import torch
@@ -264,9 +290,11 @@ class Policy:
             return self.model(td)[0].cpu().numpy().astype(float)
 
     def describe(self) -> dict:
+        rate = {"trained_in": self.trained_in, "decides_every_s": round(self.every * C.POLICY_DT, 4)}
         if self.checkpoint is None:
-            return {"checkpoint": None, "note": "untrained (dry run)"}
-        return {"checkpoint": str(self.checkpoint), "sha256": hashlib.sha256(self.checkpoint.read_bytes()).hexdigest()}
+            return {"checkpoint": None, "note": "untrained (dry run)", **rate}
+        return {"checkpoint": str(self.checkpoint), "sha256": hashlib.sha256(self.checkpoint.read_bytes()).hexdigest(),
+                **rate}
 
 
 # ---- the preview: the same policy in sim ---------------------------------------------------------------------------
@@ -366,9 +394,12 @@ def schedule(targets: Sequence[Target]) -> np.ndarray:
 
 
 def preview(policy: Callable[[np.ndarray], np.ndarray], start_q, targets: Sequence[Target],
-            sim: PreviewSim | None = None, moving: Sequence[str] | None = None) -> Preview:
+            sim: PreviewSim | None = None, moving: Sequence[str] | None = None, every: int | None = None) -> Preview:
     """Run `policy` in sim from `start_q` (URDF rad, at rest) through `targets`, each held its hold_s, with the real
-    loop's observation (`observation`, the sim's true velocity) and speed targets."""
+    loop's observation (`observation`, the sim's true velocity) and speed targets. The policy is asked every `every`
+    steps (default: its own `every`, 1 if it has none) and its action held in between, as its task does
+    (`tasks.decide_every`); last_action is the action held before."""
+    every = getattr(policy, "every", 1) if every is None else every
     sim = sim or PreviewSim()
     sim.reset(start_q)
     targets_q = SpeedTargets(sim.q, moving=moving)
@@ -381,14 +412,14 @@ def preview(policy: Callable[[np.ndarray], np.ndarray], start_q, targets: Sequen
     segment = np.zeros(n + 1, dtype=int)
     q[0], goal[0] = sim.q, sim.q
     tips[0] = sim.tip()[0]
-    last = np.zeros(len(JOINTS))
+    held = np.zeros(len(JOINTS))
     for k in range(n):
         seg = int(np.searchsorted(bounds, k * C.POLICY_DT, side="right")) - 1
-        pos, mat = sim.tip()
-        a = policy(observation(sim.q, sim.qd, pos, mat, targets[seg], last))
-        g = sim.step(a, targets_q)
-        last = a
-        q[k + 1], action[k + 1], goal[k + 1], tips[k + 1], segment[k + 1] = sim.q, a, g, sim.tip()[0], seg
+        if k % every == 0:
+            pos, mat = sim.tip()
+            held = policy(observation(sim.q, sim.qd, pos, mat, targets[seg], held))
+        g = sim.step(held, targets_q)
+        q[k + 1], action[k + 1], goal[k + 1], tips[k + 1], segment[k + 1] = sim.q, held, g, sim.tip()[0], seg
     return Preview(list(targets), t, q, segment, action, goal, tips, None if moving is None else tuple(moving))
 
 
@@ -419,6 +450,7 @@ class PreviewCheck:
     load: float = 0.0
     poses_checked: int = 0
     seconds: float = 0.0
+    back: safety.Checked | None = None   # the one-joint moves from where the preview ends back to its start
 
     @property
     def ok(self) -> bool:
@@ -499,11 +531,97 @@ def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True) 
     return out
 
 
-def with_back(targets: Sequence[Target], start_q, kin: Kinematics | None = None) -> list[Target]:
-    """`targets`, then the pose the arm started in as a last target named "back" (the same split): the policy brings
-    the arm back, and the preview, its check and the stray stop cover that too."""
-    back = (kin or Kinematics()).target("back", start_q, HOLD_S, targets[-1].split, targets[-1].run)
-    return [*targets, back]
+# The way back (the user's call, Dec 8): after its targets, the arm comes back to where the run started (the preset) by
+# one-joint moves at the dashboard's speed and ramp, as E1's moves into position, not by the policy: checked as a
+# route's moves are, with E1's load cap (1 % over the start's), which lets it end at the preset (82 % of the shoulder's
+# cap). These orders are tried first (the wrist, then the elbow before the shoulder, which carries the elbow's load),
+# then the rest, BACK_ORDERS in all, each order's poses measured in the clearance workers.
+BACK_FIRST = ("wrist_roll", "wrist_pitch", "forearm_roll", "elbow_pitch", "shoulder_pitch", "base_yaw")
+BACK_ORDERS = 8
+
+
+def _back_orders(first: Sequence[str] | None = None) -> list[tuple[str, ...]]:
+    import itertools
+
+    orders = [tuple(first)] if first else []
+    orders.append(BACK_FIRST)
+    for order in itertools.permutations(BACK_FIRST):
+        if len(orders) >= BACK_ORDERS:
+            break
+        orders.append(order)
+    return list(dict.fromkeys(orders))
+
+
+def _sweep_poses(here: Mapping[str, float], goal: Mapping[str, float], order: Sequence[str],
+                 step: float = safety.STEP_DEG) -> list[dict[str, float]]:
+    """Every pose `safety.Checker.sweep` measures for the clearance on the one-joint moves from `here` to `goal` in
+    `order` (a wrist joint's slack past each end too), so the workers can measure them first."""
+    from simgap.sim.clearance import SLACK_DEG
+
+    pose, out = dict(here), []
+    for j in order:
+        lo, hi = pose[j], goal[j]
+        if abs(hi - lo) <= safety.MOVE_MIN_DEG:
+            pose[j] = hi
+            continue
+        n = max(1, math.ceil(abs(hi - lo) / step))
+        out += [pose | {j: float(d)} for d in np.linspace(lo, hi, n + 1)]
+        if j not in C.DRIVEN:
+            sign = 1.0 if hi >= lo else -1.0
+            out += [pose | {j: float(end)} for d in np.linspace(0.0, SLACK_DEG, 3)[1:] for end in (lo - sign * d,
+                                                                                                  hi + sign * d)]
+        pose[j] = hi
+    return out
+
+
+class _Measured:
+    """A checker's clearance, answering `worst` from readings the workers measured ahead, by pose."""
+
+    def __init__(self, inner):
+        self.inner, self.known = inner, {}
+
+    @staticmethod
+    def key(q_urdf: Mapping[str, float]) -> tuple:
+        return tuple(round(float(q_urdf[j]), 7) for j in sorted(q_urdf))
+
+    def worst(self, q_urdf):
+        reading = self.known.get(self.key(q_urdf))
+        return reading if reading is not None else self.inner.worst(q_urdf)
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: safety.Checker, load_cap: float,
+             first: Sequence[str] | None = None, workers: bool = True) -> safety.Checked:
+    """The one-joint moves from `here` back to `start` (arm degrees), checked: the first of `_back_orders(first)`
+    whose every pose passes, else the first order's problems. Each order's poses are measured in the workers first
+    (`workers`), so an order takes seconds, not minutes."""
+    goal = {j: float(start[j]) for j in JOINTS}
+    here = {j: float(here[j]) for j in JOINTS}
+    out = None
+    inner = checker.clearance
+    measured = _Measured(inner)
+    checker.clearance = measured
+    try:
+        for order in _back_orders(first):
+            if workers:
+                poses = [p for p in _sweep_poses(here, goal, order) if measured.key(checker.urdf(p))
+                         not in measured.known]
+                for p, (_, r) in zip(poses, _pool(checker.sessions).map(_clearance, poses), strict=True):
+                    measured.known[measured.key(checker.urdf(p))] = r
+            checked = safety.moves(here, goal, checker, load_cap, orders=[order])
+            out = out or checked
+            if not checked.problems:
+                return checked
+    finally:
+        checker.clearance = inner
+    return out
+
+
+def back_cap(checker: safety.Checker, start: Mapping[str, float]) -> float:
+    """The way back's load cap: E1's, from where the run started."""
+    return max(C.HOLD_MARGIN, checker.load_share(start) + safety.LOAD_TOLERANCE)
 
 
 def check_lines(prev: Preview, check: PreviewCheck) -> list[str]:
@@ -519,6 +637,10 @@ def check_lines(prev: Preview, check: PreviewCheck) -> list[str]:
         lines.append(f"{prev.total_s:.0f} s of policy; {check.poses_checked} poses measured in {check.seconds:.0f} s: "
                      f"lowest {r.floor_link.removesuffix('_link')} {r.floor_m * 100:.1f} cm, closest pair "
                      f"{r.gap_m * 1000:.0f} mm, load at most {check.load:.0%}")
+    if check.back is not None and not check.back.problems:
+        moved = [m.joint for m in check.back.steps]
+        lines.append(f"then back to the start, one joint at a time: {', '.join(moved) or 'nothing to move'} (checked, "
+                     "and checked again from where the arm stops)")
     if check.problems:
         lines.append("CHECK FAILED, nothing may move:\n  " + "\n  ".join(check.problems))
     else:
@@ -552,6 +674,7 @@ class PolicyLog:
     preview_row: list[int] = field(default_factory=list)
     stray_deg: list[np.ndarray] = field(default_factory=list)  # per joint, against that preview row
     compute_ms: list[float] = field(default_factory=list)  # read + policy + send
+    decided: list[bool] = field(default_factory=list)      # whether the policy was asked this step (else held)
 
     def arrays(self) -> dict[str, np.ndarray]:
         n = len(JOINTS)
@@ -566,6 +689,7 @@ class PolicyLog:
             "preview_row": np.array(self.preview_row, np.int32),
             "stray_deg": np.array(self.stray_deg, float).reshape(-1, n),
             "compute_ms": np.array(self.compute_ms, float), "joints": np.array(JOINTS, dtype=str),
+            "decided": np.array(self.decided, bool),
         }
 
     def rate(self) -> dict[str, float | None]:
@@ -611,7 +735,9 @@ def drive(arm, sessions: Mapping[str, object], policy: Callable[[np.ndarray], np
           track_deg: float = TRACK_DEG, log: recorder.TrialLog | None = None,
           plog: PolicyLog | None = None) -> tuple[recorder.TrialLog, PolicyLog]:
     """Run the policy on the arm through `prev`'s targets, held as long, every POLICY_DT, from where it stands (where
-    the preview started). Raises Strayed off the preview's path, BoardSilent on a silent board, Stopped on `stop`.
+    the preview started). The policy is asked every `policy.every` steps' worth of time (0.1 s for
+    ArmReachPoseDash10) and its action held in between, as in the preview; the targets move every step. Raises
+    Strayed off the preview's path, BoardSilent on a silent board, Stopped on `stop`.
     `on_step(k, seconds, target index, preview row, stray deg)` sees every step. `log`, `plog`: filled in place, so a
     caller keeps what a stopped run recorded."""
     targets = prev.targets
@@ -623,7 +749,9 @@ def drive(arm, sessions: Mapping[str, object], policy: Callable[[np.ndarray], np
     silence = recorder.Silence(JOINTS)
     sent: dict[str, int] = {}
     deg: dict[str, float] = {}
-    last_action = np.zeros(len(JOINTS))
+    held = np.zeros(len(JOINTS))   # the action held, and the last_action the policy sees
+    decide_s = getattr(policy, "every", 1) * C.POLICY_DT
+    next_decision = 0.0
     if mocap is not None:
         mocap.begin()
     try:
@@ -651,19 +779,25 @@ def drive(arm, sessions: Mapping[str, object], policy: Callable[[np.ndarray], np
                 raise Strayed(f"{JOINTS[worst]} is {stray[worst]:.1f} deg from the preview's path at {elapsed:.1f} s "
                               f"(the most allowed: {track_deg:g})")
             pos, mat = kin.tip(q - qd * C.TIMESTEP)   # as the env reads it: one physics substep before its angles
-            obs = observation(q, qd, pos, mat, targets[seg], last_action)
-            action = policy(obs)
+            obs = observation(q, qd, pos, mat, targets[seg], held)
+            decided = elapsed + 1e-9 >= next_decision
+            if decided:
+                held = policy(obs)
+                next_decision += decide_s
+                if next_decision <= elapsed:   # behind: the next decision a whole period from now
+                    next_decision = elapsed + decide_s
             if speed is None:
                 speed = SpeedTargets(q, moving=prev.moving)   # the targets start where the encoders put the arm
-            goal = speed(action)
+            goal = speed(held)
             goal_deg = {j: sessions[j].clamp(d) for j, d in to_arm(settings, goal).items()}
             _send(arm, log, sessions, goal_deg, sent)
-            last_action = action
+            action = held
             plog.t_ns.append(t_start)
             plog.t_read_ns.append(log.enc_t_ns[-1] if log.enc_t_ns else t_start)
             plog.q.append(q)
             plog.qd.append(qd)
             plog.obs.append(obs)
+            plog.decided.append(decided)
             plog.action.append(action)
             plog.goal.append(goal)
             plog.sent_deg.append(np.array([goal_deg[j] for j in JOINTS]))
@@ -763,21 +897,33 @@ def save(trial_dir: Path, *, method: str, policy: Policy, prev: Preview, check: 
 def plan(policy: Callable[[np.ndarray], np.ndarray], targets: Sequence[Target], start_deg: Mapping[str, float],
          settings, checker: safety.Checker, back: bool = True, workers: bool = True,
          moving: Sequence[str] | None = None) -> tuple[Preview, PreviewCheck]:
-    """The preview from `start_deg` (arm degrees: where the arm stands, or the preset) through `targets`, and back to
-    the start if `back` (`with_back`), checked. moving: only these joints move (`SpeedTargets`)."""
+    """The preview from `start_deg` (arm degrees: where the arm stands, or the preset) through `targets`, checked, and
+    with `back` the one-joint moves from where it ends back to the start, checked too (`way_back`). moving: only these
+    joints move (`SpeedTargets`)."""
     q0 = to_urdf(settings, start_deg)
-    targets = with_back(targets, q0) if back else list(targets)
-    prev = preview(policy, q0, targets, moving=moving)
-    return prev, check_preview(prev, checker, workers)
+    prev = preview(policy, q0, list(targets), moving=moving)
+    check = check_preview(prev, checker, workers)
+    if back:
+        start = {j: float(start_deg[j]) for j in JOINTS}
+        check.back = way_back(to_arm(settings, prev.q[-1]), start, checker, back_cap(checker, start), workers=workers)
+        check.problems += [f"the way back: {p}" for p in check.back.problems]
+    return prev, check
 
 
 def record(arm, sessions, policy: Policy, prev: Preview, check: PreviewCheck, session_dir: Path, method: str, *,
            settings, dry_run: bool, stop: threading.Event | None = None, on_sample=None, on_step=None, mocap=None,
            say: Callable[[str], None] = print, extra: dict | None = None,
-           on_start: Callable[[str], None] | None = None, on_saved: Callable[[str], None] | None = None) -> Path:
-    """Drive the checked preview's policy on the arm and save the trial into `session_dir`. A stopped run keeps what it
-    recorded, as <trial>_stopped (data, but not a finished trial), and the stop goes on up. `on_start(trial)` is told
-    just before the arm moves, `on_saved(folder name)` once its files are written."""
+           on_start: Callable[[str], None] | None = None, on_saved: Callable[[str], None] | None = None,
+           checker: safety.Checker | None = None, on_back: Callable[[], None] | None = None,
+           workers: bool = True) -> Path:
+    """Drive the checked preview's policy on the arm and save the trial into `session_dir`; then, if the check laid out
+    a way back (`plan(back=True)`), check it again from where the arm stopped (`checker`) and move each joint back to
+    where the run started, one at a time (`on_back` told first). The way back is in the run's folder (route.json,
+    moves.npz), not the trial's. A stopped run keeps what it recorded, as <trial>_stopped (data, but not a finished
+    trial), and the stop goes on up. `on_start(trial)` is told just before the arm moves, `on_saved(folder name)` once
+    its files are written."""
+    if check.back is not None and checker is None:
+        raise ValueError("the way back needs the checker, to check it again from where the arm stops")
     if not check.ok:
         raise RuntimeError("the preview failed its check: nothing moves")
     recorder.new_session(session_dir, [], arm, dry_run)
@@ -817,7 +963,44 @@ def record(arm, sessions, policy: Policy, prev: Preview, check: PreviewCheck, se
                 f"{rate['period_ms_median']} ms, p95 {rate['period_ms_p95']}; read + policy + send "
                 f"{rate['compute_ms_median']} ms), {len(log.cmd_t_ns)} commands, off the preview's path at most "
                 f"{max(map(np.max, plog.stray_deg), default=0.0):.1f} deg")
+    if check.back is not None:
+        start = to_arm(settings, prev.q[0])
+        back = {"index": 1, "kind": "back", "name": "back to the start", "pose_deg": start,
+                "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
+        route["steps"].append(back)
+        moves = recorder.TrialLog()
+        try:
+            if on_back is not None:
+                on_back()
+            back["done"] = come_back(arm, sessions, start, checker, check.back, stop, on_sample, moves, say, workers)
+        finally:
+            back["t_end_ns"] = time.time_ns()
+            recorder.write_run(run_dir, route, moves)
     return session_dir / name
+
+
+def come_back(arm, sessions, start: Mapping[str, float], checker: safety.Checker, planned: safety.Checked, stop,
+              on_sample, moves: recorder.TrialLog, say: Callable[[str], None] = print, workers: bool = True) -> bool:
+    """Back to `start` (arm degrees) by one-joint moves, checked again from where the arm stands, the planned order
+    first (`way_back`). False, and nothing moved, if the arm cannot be read or no order passes: bring it back from
+    the dashboard then."""
+    read = arm.read_positions(list(JOINTS), timeout=0.3)
+    missing = [j for j in JOINTS if j not in read]
+    if missing:
+        say(f"no encoder reading from {missing}: the arm stays where it is; bring it back from the dashboard")
+        return False
+    here = {j: read[j].deg for j in JOINTS}
+    first = [m.joint for m in planned.steps]
+    say("checking the way back from where the arm stopped ...")
+    checked = way_back(here, start, checker, back_cap(checker, start), first=first, workers=workers)
+    if checked.problems:
+        say("the way back failed its check, so the arm stays where it is; bring it back from the dashboard:\n  "
+            + "\n  ".join(checked.problems[:6]))
+        return False
+    say("back to the start: " + ", ".join(f"{m.joint} to {m.to_deg:.1f}" for m in checked.steps))
+    for m in checked.steps:
+        recorder.move_to(arm, sessions, {m.joint: m.to_deg}, stop=stop, on_sample=on_sample, log=moves)
+    return True
 
 
 def run(arm, sessions, policy: Policy, targets: Sequence[Target], session_dir: Path, method: str, *, settings,
@@ -838,12 +1021,12 @@ def run(arm, sessions, policy: Policy, targets: Sequence[Target], session_dir: P
         return None
     if not confirm(f"{'DRY RUN: simulated arm. ' if dry_run else ''}The policy will drive the arm for "
                    f"{prev.total_s:.0f} s through {len(prev.targets)} targets"
-                   + (" (the last brings it back to the start)" if back else "")
+                   + (", then each joint goes back to the start, one at a time" if back else "")
                    + f", into {session_dir.name}.\n\nTable clear, base screwed down, power switch in reach?"):
         say("cancelled: nothing moved")
         return None
     return record(arm, sessions, policy, prev, check, session_dir, method, settings=settings, dry_run=dry_run, say=say,
-                  **kwargs)
+                  checker=checker, **kwargs)
 
 
 # ---- the terminal -------------------------------------------------------------------------------------------------

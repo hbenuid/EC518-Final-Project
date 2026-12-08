@@ -22,14 +22,17 @@ data/                                   git-ignored; the shared copy lives where
       mocap.npz                         t_ns (arrival time), body, pos[3], quat[4] (x y z w),
                                         motive_timestamp, payload (the raw JSON message)
       policy.npz                        E2 only, one row per policy step: t_ns, the angles observed (q_urdf),
-                                        their velocity, the observation (36), the raw action, the joint targets
-                                        (goal_urdf) and the arm degrees sent, the target active, the preview row the
-                                        arm was closest to and how far off it each joint was (stray_deg)
+                                        their velocity, the observation (36), the action held (the policy's, asked
+                                        where `decided`, every 0.1 s for v4b), the joint targets (goal_urdf) and the
+                                        arm degrees sent, the target active, the preview row the arm was closest to
+                                        and how far off it each joint was (stray_deg)
       preview.npz                       E2 only: the sim's run the trial was checked against (t_s, q_urdf, segment,
                                         action, goal_urdf, tip), from where the arm stood
     runs/<YYYY-MM-DDTHH-MM-SS>/         one run of the recorder: everything it did, in order
-      route.json                        each step (a move into position or a trial), its start and end t_ns, done
-      moves.npz                         the moves into position: cmd_* and enc_* columns as in a trial's files
+      route.json                        each step (a move into position, a trial, or E2's policy and its way
+                                        back), its start and end t_ns, done
+      moves.npz                         the moves into position (E1) or back to the start (E2): cmd_* and enc_*
+                                        columns as in a trial's files
     videos/<trial>.mp4                  the recording window's view during the trial: the arm at its encoder
                                         angles and where OptiTrack tracks it, the angles written on it
 ```

@@ -139,8 +139,11 @@ makes varied moves for the delta models.
 **Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.policy_app`. Name the policy's
 checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
 then Check (the preview from the preset, every pose checked) and Run (connect, the encoders against OptiTrack, the
-preview again from where the arm stands, a last confirmation). The first run on the arm moves one joint (`move only`:
-base_yaw). A run's trial is `e2_pose_<method>_<run>_r<n>`. The same from a terminal:
+preview again from where the arm stands, a last confirmation). The policy is asked as often as it was trained to be
+(every 0.1 s for v4b). After the run's targets, each joint goes back to the preset, one at a time, checked again from
+where the arm stopped; if that check fails, nothing moves and the arm is brought back from the dashboard. The first
+run on the arm moves one joint (`move only`: base_yaw). A run's trial is `e2_pose_<method>_<run>_r<n>`. The same from
+a terminal:
 `uv run python -m simgap.record.policy run --checkpoint ... --targets configs/pose_targets.toml --run test-04 ...`
 (add `--dry-run` for the simulated boards).
 

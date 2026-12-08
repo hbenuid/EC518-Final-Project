@@ -145,6 +145,12 @@ Today, Dec 8, for the presentation:
       simulated boards, an oscillating stand-in policy drifted 10° off the preview and was stopped), and the
       retrained DR policy. Merged Dec 8 with the dead zone (PR #28, main `3c00587`); the box stays open until the loop
       has run on the arm.
+      Then, for v4b (Dec 8): the loop asks the policy as often as its task did (`tasks.decide_every`, read from the
+      run's log: every 0.1 s for `ArmReachPoseDash10-DR`) and holds the action in between, in the preview and on the
+      arm. The way back is no longer the policy's (the user's call): after its targets, each joint goes back to the
+      preset one at a time, at the dashboard's speed and ramp, checked with E1's rule from where the preview ends and
+      again from where the arm stops. With v4b, all 16 runs of P3 pass the check, the way back included (7–26 s a
+      run); on simulated boards a test run takes about a minute, 3.8° off the preview at most.
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.
