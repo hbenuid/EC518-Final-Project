@@ -77,6 +77,33 @@ def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS
     return Caps(speed=np.array(speed), accel=np.array(accel))
 
 
+def _urdf_deg(saved: dict, deg: float) -> float:
+    """The URDF angle of a joint's dashboard angle `deg`, as robotic_arm's `JointSettings.to_urdf` maps it. Read here
+    from the file itself: SCC installs no `robot` extra."""
+    offset, direction = saved.get("urdf_offset_deg"), saved.get("urdf_direction")
+    return (0.0 if offset is None else offset) + (1 if direction is None else direction) * deg
+
+
+def dashboard_range(joints: Sequence[str], settings: Path = ARM_SETTINGS) -> tuple[np.ndarray, np.ndarray]:
+    """Each joint's saved Min / Max on the dashboard, as URDF radians (low, high), in `joints`' order."""
+    saved = json.loads(settings.read_text())["joints"]
+    low, high = [], []
+    for name in joints:
+        j = saved[name]
+        if j.get("min_deg") is None or j.get("max_deg") is None:
+            raise ValueError(f"{name}: the dashboard saved no Min / Max")
+        a, b = sorted((_urdf_deg(j, j["min_deg"]), _urdf_deg(j, j["max_deg"])))
+        low.append(math.radians(a))
+        high.append(math.radians(b))
+    return np.array(low), np.array(high)
+
+
+def preset(joints: Sequence[str], settings: Path = ARM_SETTINGS) -> np.ndarray:
+    """Each joint's dashboard preset, where the real arm parks, as URDF radians in `joints`' order."""
+    saved = json.loads(settings.read_text())["joints"]
+    return np.array([math.radians(_urdf_deg(saved[n], saved[n].get("preset_deg") or 0.0)) for n in joints])
+
+
 class Ramp:
     """Trapezoidal moves toward a goal, one per joint: |velocity| <= caps.speed, |acceleration| <= caps.accel.
 

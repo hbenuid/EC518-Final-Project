@@ -234,6 +234,7 @@ Built in S3 (`src/simgap/sim/tasks.py`, `components.py`, `train.py`):
 | `ArmJointTrack-<joint>`, `…-DR` | One joint follows a reference; the others hold `HOLD_POSE`. Used for every single-joint method comparison. | desktop CPU |
 | `ArmReach3`, `ArmReach3-DR` | The tip goes to a target that a holdable pose reaches. | SCC (desktop: smoke runs) |
 | `ArmReachPose`, `ArmReachPose-DR` | The tip goes to a target position **and orientation**, on the `all` arm: six joints driven, the gripper held. Sim only (PLAN.md S7). | SCC (desktop: smoke runs) |
+| `ArmReachPoseDash`, `…-DR` | `ArmReachPose` under the real arm's rules: the dashboard's limits, its preset as a start, safe targets, and less wiggle. The policy that runs on the arm (PLAN.md P2). | SCC (desktop: smoke runs) |
 | `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions. Not built yet. | desktop or SCC |
 
 `<joint>` is each controlled joint of the default variant: `base_yaw`, `shoulder_pitch`, `elbow_pitch`. The tracking
@@ -399,6 +400,47 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
   - DR shows ArmReach3's pattern. It costs about 1 mm and 1° in the nominal sim, and in randomized sims it holds 14–15 mm
     where nominal drifts to 17–20 mm.
 
+**`ArmReachPoseDash`** (PLAN.md P2, Dec 8). `ArmReachPose` as the real arm may run it. The observation is
+`ArmReachPose`'s, but the action is each joint's speed (below). Its Nov 18 policies could not have resumed here anyway: the arm's URDF has changed since (the
+Dec 5–6 pins flipped three joints' axes, the shoulder's and wrist_roll's among them, and moved link origins). On
+today's model those policies miss by a median 60 cm and 150°, with or without the old caps. So `ArmReachPoseDash`
+trains from scratch. What changes (`tasks.DASH_*`):
+- **Where each joint may go** (`tasks.dash_bounds`). Every joint is inside the dashboard's saved Min / Max as well as
+  the URDF's range. base_yaw stays within ±92° as before, and wrist_roll within ±70° of its preset (the every-joint set's
+  span: at +100 the gripper came within 9 mm of the forearm).
+- **The real arm's preset is in reach.** It lies past the URDF's placeholder range on two joints: the shoulder at URDF
+  −134.4° against −120, and wrist_roll at 178.9° against ±166. Those two take the dashboard's range instead, in the
+  sim's model too (`scene.arm(ranges=...)`, `tasks.DASH_WIDEN`). The other tasks keep the URDF's ranges.
+- **Safe targets** (`tasks.pose_dash_bank`). Every target is holdable and clear: 5 cm off the table, 1 cm between
+  parts (`simgap.sim.clearance`). On Dec 8, 82 % of draws passed, at 25 ms each, so the bank holds 2048 targets.
+- **Time to get there.** At the dashboard's speeds, a move between bank poses takes a median 6.6 s, 9.4 s at p90 and
+  12 s at most. So a target stays 10–14 s, and an episode runs 30 s.
+- **Starts where the arm parks.** Half the episodes start at the dashboard's preset, the rest at bank poses.
+- **Less wiggle.** `ArmReachPose-DR`'s policy (`pose3_sym_dr_s0`), on the arm model and the caps it was trained on,
+  settles its tip a median 15 mm and 9.6° from the target, yet its joints still move at a median 14 °/s (p90 22) over
+  the 2 s before each reading: it chatters in place (Dec 8).
+  - **First try, not enough.** Absolute targets through a 0.1 s low-pass, an action-rate penalty of −0.5 (from
+    −0.01), and a `still` term of −2 per (rad/s)² of joint speed near the target. Its first policy
+    (`posedash_dr_s0`, Dec 8) settled 33 mm and 6.4° from its targets, and still moved its joints at 9–11 °/s,
+    reversing about 3 times a second, 3 cm from the target. The penalties were too weak for that chatter: −0.0022
+    and −0.0003 per step, against up to 0.12 from the pose terms.
+  - **Now:**
+    1. The action is each joint's speed, as a share of its dashboard speed (`components.VelocityTargets`). The
+       target moves by action × speed × 20 ms per step, inside `dash_bounds`, and the driver's ramp follows it. An
+       action of 0 holds the target still, so to wiggle a policy has to keep flipping its action. A reset world's
+       target starts at its joint angles. The real arm's loop moves its target the same way (PLAN.md P4).
+    2. The action-rate penalty stays −0.5. Like every reward term it is scaled by the 20 ms step.
+    3. The `still` term is −2 per (rad/s)², weighted by how close the tip is to its target (3 cm and 17° kernels
+       together). At −20 (`posedash_v2_*`, Dec 8) the wiggle fell to a median 4.7 °/s with the angle at 3.2°, but
+       the tip hovered 71 mm from its targets: exploration noise moves the arm under speed actions, so the target's
+       neighbourhood always cost, and all four runs plateaued by iteration 500 of 3000.
+    4. A speed action under 0.2 counts as 0 (`VelocityTargets(deadzone=)`, `tasks.DASH_DEADZONE`), in sim and on the
+       arm alike. At −2 and no dead zone (`posedash_v3_*`, Dec 8) the three DR runs settled 40–43 mm and 4.3–4.8°
+       from their targets, and still went back and forth at a median 5.6–6.9 °/s, reversing about 1.7 times a second.
+       The driver's gentle ramp makes a small correction land late and overshoot. Under the dead zone a move is at
+       least a fifth of the dashboard's speed, and anything smaller holds still.
+- `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
+
 **Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:
 `RampCommands` takes per-joint caps, and `_randomization` scales damping and friction to each wrist joint's cap. Still
 to do before `variant="all"` is trusted for the tracking and 3-DOF reach tasks:
@@ -429,6 +471,9 @@ settled error, which the trainer's metrics don't:
   between their orientations.
 - A `-DR` id runs in randomized worlds. It takes about 20 s per checkpoint on the desktop CPU.
 - `ArmReachPose` holds each target 10 s by default (one per episode): its slowest moves take over 4 s.
+  `ArmReachPoseDash` holds 14 s, over its 30 s episode: two readings per world.
+- It also reports the wiggle: the arm's joints' mean speed over the 2 s before each reading, when a settled arm
+  should be still.
 
 **Filming a policy.** `MUJOCO_GL=egl python -m simgap.sim.video --env=<id> runs/<run>/model_<n>.pt --out <file>.mp4
 [--gif] [--still T]`:

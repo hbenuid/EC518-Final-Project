@@ -43,6 +43,7 @@ FPS = 30.0
 CAMERA = ((0.0, 0.0, 0.22), 1.0, 140.0, -18.0)   # lookat (m), distance (m), azimuth, elevation (deg)
 
 ORANGE, PALE, GHOST, BALL = (0.95, 0.5, 0.1, 1.0), (0.93, 0.8, 0.62, 1.0), (0.45, 0.6, 0.9, 0.3), (0.9, 0.9, 0.9, 1)
+SIM = (0.2, 0.75, 0.35, 0.35)   # the policy loop's sim preview
 
 
 @dataclass
@@ -192,9 +193,11 @@ def disagreements(v: View, enc_deg: dict[str, float], urdf_map: dict[str, tuple[
 # ---- the scene -------------------------------------------------------------------------------------------------------
 
 
-def build_scene(markers: bool = True):
+def build_scene(markers: bool = True, preview: bool = False):
     """The ghost arm (prefix `enc/`, articulated) and a mocap body per link (`mc/<link>`) carrying that link's meshes,
-    plus the balls of robotic-arm's markers.json on their links."""
+    plus the balls of robotic-arm's markers.json on their links. With `preview`, also a second articulated arm
+    (prefix `sim/`, SIM green), the sim preview of the policy loop (simgap.record.policy_app), and its pose target
+    (a mocap body `target`, with the pose reach's orientation bars)."""
     import mujoco
 
     from simgap.sim import constants as C
@@ -230,6 +233,17 @@ def build_scene(markers: bool = True):
                 bodies[m.link].add_geom(name=f"ball/{m.name}", type=mujoco.mjtGeom.mjGEOM_SPHERE,
                                         size=[m.diameter / 2, 0, 0], pos=list(m.centre()), rgba=BALL,
                                         contype=0, conaffinity=0)
+    if preview:
+        from simgap.sim import tasks
+
+        spec.attach(scene.arm("all"), prefix="sim/", frame=spec.worldbody.add_frame())
+        for geom in spec.geoms:
+            if geom.parent.name.startswith("sim/") and geom.type == mujoco.mjtGeom.mjGEOM_MESH:
+                geom.rgba = SIM
+        target = spec.worldbody.add_body(name="target", mocap=True, pos=[0.2, 0.0, 0.3])
+        target.add_geom(name="target", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.012, 0, 0],
+                        rgba=[0.95, 0.45, 0.1, 0.6], contype=0, conaffinity=0)
+        tasks.add_target_axes(target)
     return spec.compile()
 
 

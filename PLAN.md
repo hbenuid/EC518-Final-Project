@@ -84,6 +84,15 @@ Today, Dec 8, for the presentation:
         (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
       - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
       - Film the DR policy for the presentation's fallback (`simgap.sim.video`).
+      Dec 8, in progress: the env is `ArmReachPoseDash` (`docs/sim.md`), with the dashboard's limits, its preset as a
+      start, and holdable, clear targets held 10–14 s. Against wiggle, a first try (a low-pass on the targets and
+      two penalties) still chattered at 9–11 °/s, 3 cm from the target. So the action is now each joint's speed,
+      0 holding still, and P4's loop moves its target the same way. With a 10× stronger cost on moving near the
+      target (v2) it wiggled at 4.7 °/s but hovered 7 cm off, so that cost is back to −2 (v3: 40–43 mm, 5.6–6.9 °/s,
+      still too wiggly for the user). v4 adds a dead zone: a speed under a fifth of the dashboard's counts as 0, in
+      sim and in P4's loop. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
+      median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
+      misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
@@ -93,11 +102,26 @@ Today, Dec 8, for the presentation:
         preview: the table, self-contact, the torque (`simgap.record.safety`).
       - On the arm, it stops (0xF7 to every board) if any joint gets more than 10° from the preview, on top of the live
         guard (`simgap.record.guard`).
+      - The policy's action is each joint's speed: each step the target moves by action × the dashboard's speed ×
+        20 ms, clipped to `tasks.dash_bounds`, as `components.VelocityTargets` does in sim. An action under
+        `tasks.DASH_DEADZONE` (0.2) in absolute value counts as 0.
       - Targets stay inside the dashboard's Min / Max, at its speed and ramp. It has a `--dry-run`, and stops every
         motor on Ctrl+C, STOP or any exception.
       - It logs in `docs/data.md`'s format, plus the policy's observations and actions, and every joint's zero, so each
         run can feed a delta model and replay in sim.
       - It is tried first on the simulated boards, end to end.
+
+      Dec 8, built (`simgap.record.policy`, and its window `simgap.record.policy_app`, which shows the encoders',
+      OptiTrack's and the sim preview's arms together); not yet run on the arm. A test pins its observation to the
+      env's (1e-5), its targets to `VelocityTargets`, and its preview sim to the env (0.5° over 2 s). The real arm may
+      lag the preview, so the 10° stop compares each pose with the preview's from 2 s before to 0.5 s after the same
+      moment, the closest counting. The run's last target is where it started, so the policy brings the arm back
+      under the same checks. On simulated boards: 49.8 steps a second (period median 19.6 ms, p95 26.9), 0.3° off
+      the preview at most; checking a 26 s preview takes about 30 s on 10 processes. "Move only" (`--move base_yaw`)
+      holds every other joint, in the preview and on the arm, for the first run (one joint first, AGENTS.md). Left:
+      the loop's rate on the real bus (P5's first run), how the real boards follow targets streamed at 50 Hz (on the
+      simulated boards, an oscillating stand-in policy drifted 10° off the preview and was stopped), and the
+      retrained DR policy.
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.

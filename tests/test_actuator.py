@@ -416,3 +416,25 @@ def test_viewer_goal_sliders_push_on_nothing(variant):
     d.ctrl[goals] = np.array(m.actuator_ctrlrange[goals, 1]) * 0.7  # goals far away, motors told to stay at 0
     mujoco.mj_forward(m, d)
     assert d.qfrc_actuator == pytest.approx(0.0)
+
+
+def test_dashboard_range_and_preset_follow_the_saved_settings(tmp_path):
+    """URDF = offset + direction * dashboard angle, as robotic_arm's JointSettings.to_urdf, low before high."""
+    settings = tmp_path / "arm_settings.json"
+    settings.write_text(json.dumps({"joints": {
+        "a": {"min_deg": -150.0, "max_deg": 15.0, "preset_deg": 0.0, "urdf_offset_deg": -134.4, "urdf_direction": -1},
+        "b": {"min_deg": -70.0, "max_deg": 70.0, "preset_deg": 10.0, "urdf_offset_deg": 178.9, "urdf_direction": 1},
+        "c": {"min_deg": None, "max_deg": 5.0},
+    }}))
+    low, high = actuator.dashboard_range(("a", "b"), settings=settings)
+    assert np.degrees(low) == pytest.approx([-149.4, 108.9]) and np.degrees(high) == pytest.approx([15.6, 248.9])
+    assert np.degrees(actuator.preset(("a", "b"), settings=settings)) == pytest.approx([-134.4, 188.9])
+    with pytest.raises(ValueError, match="no Min / Max"):
+        actuator.dashboard_range(("c",), settings=settings)
+
+
+def test_the_arms_preset_lies_inside_its_dashboard_range():
+    joints = C.DRIVEN + C.WRIST
+    low, high = actuator.dashboard_range(joints)
+    p = actuator.preset(joints)
+    assert (low <= p).all() and (p <= high).all()

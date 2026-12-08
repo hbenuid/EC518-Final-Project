@@ -10,6 +10,7 @@ Registered tasks, for each controlled joint of the default variant:
 - ArmJointTrack-<joint>, ArmJointTrack-<joint>-DR
 - ArmReach3, ArmReach3-DR
 - ArmReachPose, ArmReachPose-DR: position and orientation, on the "all" arm with the wrist driven
+- ArmReachPoseDash, ArmReachPoseDash-DR: the pose reach under the real arm's rules (PLAN.md P2), the one run on the arm
 """
 
 import dataclasses
@@ -80,7 +81,8 @@ def task_ids() -> list[str]:
     ids = []
     for joint in tasks.controlled_joints():
         ids += [f"ArmJointTrack-{joint}", f"ArmJointTrack-{joint}-DR"]
-    return ids + ["ArmReach3", "ArmReach3-DR", "ArmReachPose", "ArmReachPose-DR"]
+    return ids + ["ArmReach3", "ArmReach3-DR", "ArmReachPose", "ArmReachPose-DR", "ArmReachPoseDash",
+                  "ArmReachPoseDash-DR"]
 
 
 def register() -> None:
@@ -93,6 +95,9 @@ def register() -> None:
             joint = env_id.removeprefix("ArmJointTrack-").removesuffix("-DR")
             env_fn = functools.partial(tasks.joint_track_env, joint=joint, dr=dr)
             env_registry.register(env_id, JointTrackRunnerCfg(experiment_name=env_id), env_fn)
+        elif env_id.startswith("ArmReachPoseDash"):
+            env_fn = functools.partial(tasks.pose_dash_env, dr=dr)
+            env_registry.register(env_id, PoseRunnerCfg(experiment_name=env_id), env_fn)
         elif env_id.startswith("ArmReachPose"):
             env_registry.register(env_id, PoseRunnerCfg(experiment_name=env_id), functools.partial(tasks.pose_env, dr=dr))
         else:

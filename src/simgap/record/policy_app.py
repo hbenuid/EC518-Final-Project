@@ -1,0 +1,568 @@
+"""The policy loop's window (PLAN.md P4, D12): preview a trained policy's run in sim, then run it on the arm, watching
+the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
+
+    uv run python -m simgap.record.policy_app [--checkpoint runs/posedash_dr_s0/model_2999.pt]
+        [--targets configs/pose_targets.toml]
+
+- **Pick** the policy (a checkpoint; empty: an untrained one, for dry runs), the targets (P3's TOML and a split;
+  empty: three of the task's own bank targets, for dry runs) and the session folder, then **Check**: the policy runs
+  in sim from the dashboard's preset through the targets and back (`simgap.record.policy.plan`), and every pose of it
+  is checked (the dashboard's limits, the torque, 5 cm off the table, 1 cm between parts, the driven joints 10 deg
+  either side). The first check also starts the clearance workers and builds the policy: a minute or two.
+- **Preview**: the green arm is the sim's, moving as the policy moves it, and the orange ball with its bars is the
+  target. Drag the timeline, click a target in the list, or Play (space) at the speed chosen.
+- **Run on arm and record**: close robotic-arm's dashboard first (one program on the CAN adapter). The window
+  connects, reads where the arm stands, checks the encoders against OptiTrack, previews and checks the run again from
+  there, and asks before anything moves. Then the view shows three arms: **blue, the encoders; orange, OptiTrack;
+  green, the sim preview** at the moment of its path the real arm is closest to (it may lag). The text gives every
+  joint's angle from each, and how far the arm is from the preview's path: more than 10 deg on any joint stops the run.
+- **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
+  arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
+  goes silent for 0.25 s.
+- **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`.
+- **Dry run** drives simulated boards instead of the arm, into the session folder's name plus `_dry`.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+import tkinter as tk
+from datetime import date
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+import mujoco
+import numpy as np
+
+from simgap.mocap import register as R
+from simgap.mocap import view as V
+from simgap.record import app as A
+from simgap.record import e1, recorder, safety
+from simgap.record import guard as G
+from simgap.record import policy as P
+from simgap.robot import arm as robot
+
+REPO = A.REPO
+MONO = A.MONO
+
+
+def newest_checkpoint() -> Path | None:
+    """The newest ArmReachPoseDash-DR checkpoint in runs/, if any."""
+    found = sorted((REPO / "runs").glob("posedash_dr*/model_*.pt"), key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else None
+
+
+class PolicyPlan:
+    """A checked preview, as the window's timeline reads it (App.plan)."""
+
+    def __init__(self, prev: P.Preview, check: P.PreviewCheck):
+        self.prev, self.check = prev, check
+        self.frames = [True]          # App.tick: there is something to preview
+        self.total = prev.total_s
+        bounds = P.schedule(prev.targets)
+        self.starts = {i: float(bounds[i]) for i in range(len(prev.targets))}
+        self.lines = P.check_lines(prev, check)
+
+
+class PolicyApp(A.App):
+    def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None):
+        self.open_checkpoint = checkpoint if checkpoint is not None else newest_checkpoint()
+        self.open_targets = targets
+        self.policies: dict[str, P.Policy] = {}
+        self.preview_row: int | None = None       # during a run: the preview row the arm is closest to
+        self.stray = np.zeros(len(P.JOINTS))
+        self.run_seg = 0
+        self.run_elapsed = 0.0
+        self.trial: str | None = None
+        self.checker: safety.Checker | None = None
+        super().__init__(root, "base_yaw")
+        root.title("simgap: the policy loop: preview and run")
+
+    # ---- the scene ---------------------------------------------------------------------------------------------------
+
+    def _build_scene(self) -> None:
+        self.model = V.build_scene(markers=True, preview=True)
+        m = self.model
+        m.vis.global_.offwidth, m.vis.global_.offheight = A.WIDTH, A.HEIGHT
+        self.data = mujoco.MjData(m)
+
+        def geoms(prefix: str) -> list[int]:
+            return [g for g in range(m.ngeom) if m.body(int(m.geom_bodyid[g])).name.startswith(prefix)]
+
+        self.enc_geoms, self.mc_geoms, self.sim_geoms = geoms("enc/"), geoms("mc/"), geoms("sim/")
+        self.target_geoms = [g for g in range(m.ngeom) if m.body(int(m.geom_bodyid[g])).name == "target"]
+        self.enc_rgba, self.mc_rgba = m.geom_rgba[self.enc_geoms].copy(), m.geom_rgba[self.mc_geoms].copy()
+        self.sim_rgba = m.geom_rgba[self.sim_geoms].copy()
+        m.site_rgba[:] = 0.0   # the arms' tip sites: dots in the view, not parts
+        self.qadr = {j: m.joint(f"enc/{j}").qposadr[0] for j in R.ARM_JOINTS}
+        self.sim_qadr = [m.joint(f"sim/{j}").qposadr[0] for j in P.JOINTS]
+        self.target_mocap = int(m.body("target").mocapid[0])
+        self.renderer = mujoco.Renderer(m, A.HEIGHT, A.WIDTH)
+        self.cam = mujoco.MjvCamera()
+        self.cam.lookat[:] = (0.05, 0.0, 0.25)
+        self.cam.distance, self.cam.azimuth, self.cam.elevation = 1.25, 140.0, -18.0
+        self.near = None
+
+    def show_sim(self, row: int | None, bad: bool = False) -> None:
+        """The green arm at the preview's `row` and its target; hidden with None."""
+        m = self.model
+        prev = self.plan.prev if self.plan is not None else None
+        if row is None or prev is None:
+            m.geom_rgba[self.sim_geoms] = (0, 0, 0, 0)
+            m.geom_rgba[self.target_geoms] = (0, 0, 0, 0)
+            return
+        m.geom_rgba[self.sim_geoms] = A.BAD_RGBA if bad else self.sim_rgba
+        m.geom_rgba[self.target_geoms] = (0.95, 0.45, 0.1, 0.6)
+        self.data.qpos[self.sim_qadr] = prev.q[row]
+        target = prev.targets[prev.segment[row]]
+        self.data.mocap_pos[self.target_mocap] = target.pos
+        self.data.mocap_quat[self.target_mocap] = target.quat
+
+    # ---- the window --------------------------------------------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        r = self.root
+        top = ttk.Frame(r, padding=6)
+        top.pack(fill="x")
+        ttk.Label(top, text="policy").pack(side="left")
+        self.ckpt = ttk.Entry(top, width=36)
+        self.ckpt.insert(0, str(self.open_checkpoint or ""))
+        self.ckpt.pack(side="left", padx=4)
+        ttk.Label(top, text="targets").pack(side="left")
+        self.targets_entry = ttk.Entry(top, width=24)
+        self.targets_entry.insert(0, str(self.open_targets or ""))
+        self.targets_entry.pack(side="left", padx=4)
+        self.split = ttk.Combobox(top, values=("train", "test"), width=6, state="readonly")
+        self.split.set("train")
+        self.split.pack(side="left", padx=2)
+        ttk.Label(top, text="method").pack(side="left", padx=(6, 0))
+        self.method = ttk.Entry(top, width=8)
+        self.method.insert(0, "dr")
+        self.method.pack(side="left", padx=4)
+        top2 = ttk.Frame(r, padding=(6, 0, 6, 6))
+        top2.pack(fill="x")
+        ttk.Label(top2, text="session").pack(side="left")
+        self.session = ttk.Entry(top2, width=40)
+        self.session.insert(0, str(REPO / "data" / f"{date.today().isoformat()}_e2"))
+        self.session.pack(side="left", padx=4)
+        self.mocap_on = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top2, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
+        self.dry = tk.BooleanVar(value=self.open_checkpoint is None)
+        ttk.Checkbutton(top2, text="dry run (simulated arm)", variable=self.dry).pack(side="left", padx=4)
+        self.back = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top2, text="back to the start", variable=self.back).pack(side="left", padx=4)
+        ttk.Label(top2, text="move only").pack(side="left", padx=(6, 0))
+        self.move_only = ttk.Entry(top2, width=14)   # e.g. base_yaw: the first run on the arm moves one joint
+        self.move_only.pack(side="left", padx=4)
+        self.check_btn = ttk.Button(top2, text="Check", command=self.on_check)
+        self.check_btn.pack(side="left", padx=6)
+
+        mid = ttk.Frame(r, padding=(6, 0))
+        mid.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(mid, width=A.WIDTH, height=A.HEIGHT, highlightthickness=0, bg="#e6e6ea")
+        self.canvas.pack(side="left")
+        self.image_id = self.canvas.create_image(0, 0, anchor="nw")
+        self.canvas.bind("<ButtonPress-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<MouseWheel>", self._wheel)
+        right = ttk.Frame(mid, padding=(8, 0))
+        right.pack(side="left", fill="both", expand=True)
+        ttk.Label(right, text="The targets, in order (click to jump)").pack(anchor="w")
+        lf = ttk.Frame(right)
+        lf.pack(fill="both", expand=True)
+        self.steps = tk.Listbox(lf, font=MONO, width=58, height=10, exportselection=False)
+        sb = ttk.Scrollbar(lf, command=self.steps.yview)
+        self.steps.configure(yscrollcommand=sb.set)
+        self.steps.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.steps.bind("<<ListboxSelect>>", self._jump)
+        self.info = tk.Label(right, font=MONO, justify="left", anchor="nw", width=64, height=20, bg="#f6f6f8")
+        self.info.pack(fill="x", pady=(6, 0))
+
+        bar = ttk.Frame(r, padding=6)
+        bar.pack(fill="x")
+        self.play_btn = ttk.Button(bar, text="Play", width=7, command=self.toggle_play)
+        self.play_btn.pack(side="left")
+        self.speed = ttk.Combobox(bar, values=A.SPEEDS, width=5, state="readonly")
+        self.speed.set("5x")
+        self.speed.pack(side="left", padx=4)
+        self._scale_lock = False
+        self.scale = ttk.Scale(bar, from_=0.0, to=1.0, orient="horizontal", command=self._scrub)
+        self.scale.pack(side="left", fill="x", expand=True, padx=6)
+        self.time_lbl = ttk.Label(bar, text="0:00.0 / 0:00.0", width=20)
+        self.time_lbl.pack(side="left")
+
+        run = ttk.Frame(r, padding=6)
+        run.pack(fill="x")
+        self.run_btn = ttk.Button(run, text="Run on arm and record", command=self.on_run)
+        self.run_btn.pack(side="left", ipady=6)
+        self.stop_lbl = tk.Label(run, text="  STOP (Esc)  ", font=("Helvetica", 20, "bold"), fg="white", bg="#b0b0b0",
+                                 relief="raised", bd=3)
+        self.stop_lbl.pack(side="left", padx=12)
+        self.stop_lbl.bind("<Button-1>", lambda _e: self.on_stop())
+        self.status = ttk.Label(run, text="", font=("Helvetica", 13))
+        self.status.pack(side="left", padx=8)
+
+        lg = ttk.Frame(r, padding=(6, 0, 6, 6))
+        lg.pack(fill="both")
+        self.log = tk.Text(lg, height=9, font=MONO, wrap="none")
+        lsb = ttk.Scrollbar(lg, command=self.log.yview)
+        self.log.configure(yscrollcommand=lsb.set)
+        self.log.pack(side="left", fill="both", expand=True)
+        lsb.pack(side="left", fill="y")
+
+    def _controls(self, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        for w in (self.check_btn, self.run_btn, self.session, self.ckpt, self.targets_entry, self.method,
+                  self.move_only):
+            w.configure(state=state)
+        self.split.configure(state="readonly" if enabled else "disabled")
+
+    # ---- the plan ----------------------------------------------------------------------------------------------------
+
+    def picked(self) -> tuple[str, str, str, tuple[str, ...] | None]:
+        """What the window names: the checkpoint, the targets file, the split, the joints that move (None: all). Read
+        on the main thread (Tk's rule), then handed to the worker threads."""
+        move = tuple(j.strip() for j in self.move_only.get().split(",") if j.strip())
+        unknown = [j for j in move if j not in P.JOINTS]
+        if unknown:
+            raise ValueError(f"move only: no joint {', '.join(unknown)} (one of {', '.join(P.JOINTS)})")
+        return self.ckpt.get().strip(), self.targets_entry.get().strip(), self.split.get(), move or None
+
+    def policy(self, checkpoint: str) -> P.Policy:
+        """The checkpoint's policy, built once (it builds the task's env)."""
+        if checkpoint not in self.policies:
+            self.policies[checkpoint] = P.Policy(Path(checkpoint).expanduser() if checkpoint else None)
+        return self.policies[checkpoint]
+
+    @staticmethod
+    def targets(path: str, split: str) -> list[P.Target]:
+        if path:
+            return P.load_targets(Path(path).expanduser(), split)
+        return P.bank_targets(3)
+
+    def checker_for(self, what: str = "") -> safety.Checker:
+        if self.checker is None:
+            self.checker = safety.Checker(self.sessions, moving=P.JOINTS)
+        return self.checker
+
+    def on_check(self) -> None:
+        if self.busy:
+            return
+        self.busy = True
+        self._controls(False)
+        self.playing = False
+        self.set_status("building the policy and previewing from the preset (a minute or two the first time) ...")
+        back = self.back.get()
+        try:
+            checkpoint, path, split, moving = self.picked()
+        except ValueError as e:
+            self.q.put(("error", str(e)))
+            self.q.put(("idle",))
+            return
+
+        def work() -> None:
+            try:
+                policy = self.policy(checkpoint)
+                targets = self.targets(path, split)
+                prev, check = P.plan(policy, targets, {j: 0.0 for j in P.JOINTS}, self.settings, self.checker_for(),
+                                     back, moving=moving)
+                self.q.put(("plan", PolicyPlan(prev, check)))
+            except Exception as e:  # noqa: BLE001 - any failure is shown in the window, never lost in a thread
+                self.q.put(("error", f"check failed: {e!r}"))
+            finally:
+                self.q.put(("idle",))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_plan(self, plan: PolicyPlan, live: bool = False) -> None:
+        self.plan = plan
+        prev, check = plan.prev, plan.check
+        self.steps.delete(0, "end")
+        bad = {p.split("(")[1].split(")")[0] for p in check.problems if "(" in p}
+        for i, t in enumerate(prev.targets):
+            text = f"{plan.starts[i]:6.1f} s  {t.name:14s} {t.split:5s} hold {t.hold_s:4.1f} s"
+            self.steps.insert("end", ("!! " if t.name in bad else "") + text)
+            if t.name in bad:
+                self.steps.itemconfig(i, fg="red")
+        self.clock = 0.0
+        self.scale.configure(to=max(plan.total, 1e-3))
+        head = "From where the arm stands:" if live else "From the preset:"
+        self.say(head + "\n" + "\n".join(plan.lines))
+        self.set_status(("check passed" if check.ok else "CHECK FAILED: nothing may move")
+                        + f": {len(prev.targets)} targets, {plan.total:.0f} s of arm time")
+
+    def show_preview(self, dt: float) -> None:
+        plan = self.plan
+        if self.playing:
+            self.clock = min(plan.total, self.clock + dt * float(self.speed.get().rstrip("x")))
+            if self.clock >= plan.total:
+                self.playing = False
+                self.play_btn.configure(text="Play")
+        self._scale_lock = True
+        self.scale.set(self.clock)
+        self._scale_lock = False
+        prev = plan.prev
+        row = prev.at(self.clock)
+        pose = P.to_arm(self.settings, prev.q[row])
+        reading = self.near.measure(self.urdf(pose)) if self.near else None
+        problem = reading.problem() if reading else None
+        self.model.geom_rgba[self.enc_geoms] = (0, 0, 0, 0)
+        self.model.geom_rgba[self.mc_geoms] = (0, 0, 0, 0)
+        self.show_sim(row, bad=problem is not None)
+        seg = int(prev.segment[row])
+        if self.playing:
+            self.steps.selection_clear(0, "end")
+            self.steps.selection_set(seg)
+            self.steps.see(seg)
+        self.time_lbl.configure(text=f"{A._clock(prev.t[row])} / {A._clock(plan.total)}")
+        target = prev.targets[seg]
+        err = np.linalg.norm(prev.tip[row] - np.asarray(target.pos)) * 1e3
+        lines = [f"target {target.name} ({target.split})", (f"{prev.t[row] - plan.starts[seg]:5.1f} of "
+                 f"{target.hold_s:.1f} s"), "", "PREVIEW (sim): green, the policy in nominal ArmReachPoseDash",
+                 f"tip {err:6.1f} mm from the target", ""]
+        lines += [f"{j:15s} {pose[j]:8.1f} deg" for j in P.JOINTS]
+        if reading:
+            low = reading.floor_link.removesuffix("_link")
+            a, b = (x.removesuffix("_link") for x in reading.gap_links)
+            lines += ["", f"lowest part   {low:10s} {reading.floor_m * 100:5.1f} cm above the table",
+                      f"closest pair  {a} / {b}  {reading.gap_m * 1000:.0f} mm"]
+        if problem:
+            lines += ["", f"TOO CLOSE: {problem}"]
+        self.info.configure(text="\n".join(lines), fg="red" if problem else "black")
+
+    def _jump(self, _e) -> None:
+        if self.plan is None or self.running or not self.steps.curselection():
+            return
+        self.clock = self.plan.starts.get(self.steps.curselection()[0], 0.0)
+
+    # ---- the run -----------------------------------------------------------------------------------------------------
+
+    def on_run(self) -> None:
+        if self.busy or self.plan is None:
+            return
+        if not self.plan.check.ok:
+            messagebox.showerror("Cannot run", "The preview failed its check: nothing may move.")
+            return
+        dry = self.dry.get()
+        if not dry and not self.ckpt.get().strip():
+            messagebox.showerror("Cannot run", "The arm runs a trained policy: name its checkpoint.")
+            return
+        if not dry and not self.targets_entry.get().strip():
+            messagebox.showerror("Cannot run", "The arm runs P3's targets: name the targets file (the bank's are "
+                                               "for dry runs).")
+            return
+        try:
+            picked = self.picked()
+        except ValueError as e:
+            messagebox.showerror("Cannot run", str(e))
+            return
+        session_dir = Path(self.session.get()).expanduser()
+        if dry and not session_dir.name.endswith("_dry"):
+            session_dir = session_dir.with_name(session_dir.name + "_dry")
+            self.say(f"dry run: recording into {session_dir}")
+        self.run_dir = session_dir
+        if not dry and not messagebox.askokcancel(
+                "Before the arm moves",
+                "Is robotic-arm's dashboard closed?\n\nThe window will connect, read where the arm stands, check the "
+                "encoders against OptiTrack, preview and check the run from there, and ask once more before anything "
+                "moves."):
+            return
+        self.busy = self.running = True
+        self.stop.clear()
+        self.playing = False
+        self._controls(False)
+        self.stop_lbl.configure(bg="#d11a1a")
+        self.live_enc = {}
+        self.preview_row = None
+        self.tracker = None
+        with_mocap = self.mocap_on.get() and not dry
+        if self.registration is not None and with_mocap:
+            self.tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
+        args = (session_dir, dry, with_mocap, self.method.get().strip() or "dr", self.back.get(), *picked)
+        self.worker = threading.Thread(target=self._run_policy, args=args, daemon=True)
+        self.worker.start()
+
+    def _run_policy(self, session_dir: Path, dry: bool, with_mocap: bool, method: str, back: bool, checkpoint: str,
+                    path: str, split: str, moving: tuple[str, ...] | None) -> None:
+        post = self.q.put
+        say = lambda text: post(("say", text))   # noqa: E731
+        try:
+            policy, targets = self.policy(checkpoint), self.targets(path, split)
+            with robot.connect(dry_run=dry, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
+                sessions = e1.sessions_for(arm)
+                read = arm.read_positions(list(safety.ARM_JOINTS), timeout=0.3)
+                missing = [j for j in safety.ARM_JOINTS if j not in read]
+                if missing:
+                    say(f"no encoder reading from {missing}: nothing moved")
+                    return
+                self.live_enc = {j: read[j].deg for j in safety.ARM_JOINTS}
+                say("The arm stands at " + ", ".join(f"{j} {self.live_enc[j]:.1f}" for j in safety.ARM_JOINTS))
+                if with_mocap:
+                    from simgap.mocap.logger import MocapLogger
+
+                    self.logger = MocapLogger().__enter__()
+                    if not self._encoders_agree_with_optitrack(say):
+                        return
+                elif not dry:
+                    say("warning: OptiTrack is off, so the encoders were not checked against it")
+                post(("status", "previewing and checking the run from where the arm stands ..."))
+                start = {j: self.live_enc[j] for j in P.JOINTS}
+                prev, check = P.plan(policy, targets, start, self.settings, self.checker_for(), back, moving=moving)
+                post(("plan_live", PolicyPlan(prev, check)))
+                if not check.ok:
+                    say("CHECK FAILED from where the arm stands: nothing moved")
+                    return
+                answer, ready = {}, threading.Event()
+                text = (f"{'DRY RUN: simulated arm. ' if dry else ''}The policy will drive the arm for "
+                        f"{prev.total_s:.0f} s through {len(prev.targets)} targets"
+                        + (" (the last brings it back to where it stands)" if back else "")
+                        + f", into {session_dir.name}.\n\nTable clear, base screwed down, power switch in reach?")
+                post(("confirm", text, answer, ready))
+                while not ready.wait(0.1):
+                    if self.stop.is_set():
+                        return
+                if not answer.get("go"):
+                    say("cancelled: nothing moved")
+                    return
+
+                def on_sample(j: str, deg: float) -> None:
+                    self.live_enc[j] = deg
+
+                def on_step(k: int, elapsed: float, seg: int, row: int, stray: np.ndarray) -> None:
+                    self.preview_row, self.stray, self.run_seg, self.run_elapsed = row, stray, seg, elapsed
+
+                self.guard_reason = None
+                watching = threading.Event()
+                if self.logger is not None and self.registration is not None:
+                    guard = G.LiveGuard(self.registration, self.settings, self.urdf_map, safety.ARM_JOINTS)
+                    guard.clearance.measure(guard.urdf(self.live_enc))   # builds what it measures with, before moving
+                    watching.set()
+                    threading.Thread(target=self._watch, args=(guard, watching, post), daemon=True).start()
+                    say(f"live guard on: stops the run if OptiTrack sees a part within {G.FLOOR_TRIP_M * 100:g} cm "
+                        f"of the table or {G.GAP_TRIP_M * 1000:g} mm of another, or a joint {G.DRIFT_DEG:g} deg from "
+                        "its encoder")
+                elif not dry:
+                    say("warning: no live guard (OptiTrack off or not registered)")
+                post(("status", (f"RUNNING: STOP or Esc stops every motor; more than {P.TRACK_DEG:g} deg off the "
+                                "preview's path stops it too")))
+                try:
+                    P.record(arm, sessions, policy, prev, check, session_dir, method, settings=self.settings,
+                             dry_run=dry, stop=self.stop, on_sample=on_sample, on_step=on_step, mocap=self.logger,
+                             say=say, on_start=lambda name: post(("video", name)),
+                             on_saved=lambda name: post(("saved", name)))
+                finally:
+                    watching.clear()
+                say(f"done: recorded into {session_dir}")
+        except P.Strayed as e:
+            say(f"STOPPED: the arm left the preview's path: {e}. 0xF7 sent to every motor. What was recorded is kept "
+                "as <trial>_stopped.")
+        except recorder.Stopped:
+            if self.guard_reason:
+                say(f"STOPPED BY THE LIVE GUARD: {self.guard_reason}. 0xF7 sent to every motor. Look at the arm "
+                    "before running again.")
+            else:
+                say("STOPPED: 0xF7 sent to every motor. What was recorded is kept as <trial>_stopped.")
+        except recorder.BoardSilent as e:
+            say(f"STOPPED: {e}. 0xF7 sent to every motor.")
+        except robot.BusyError as e:
+            say(str(e))
+        except Exception as e:  # noqa: BLE001 - connect() already sent 0xF7; the window must say why it ended
+            say(f"run ended by an error (0xF7 sent to every motor if anything was moving): {e!r}")
+        finally:
+            if self.logger is not None:
+                self.logger.__exit__(None, None, None)
+                self.logger = None
+            post(("ended",))
+
+    # ---- every frame -------------------------------------------------------------------------------------------------
+
+    def drain(self) -> None:
+        """App.drain, plus the policy run's video: started as the arm starts moving, named once its trial is saved."""
+        keep = []
+        while True:
+            try:
+                msg = self.q.get_nowait()
+            except Exception:  # noqa: BLE001 - queue.Empty
+                break
+            if msg[0] == "video":
+                self.end_video()
+                if self.run_dir is not None:
+                    self.trial = msg[1]
+                    self.video_trial = msg[1]
+                    self.video = A.TrialVideo(self.run_dir / "videos" / f"{msg[1]}.partial.mp4")
+                    self.run_started = time.monotonic()
+            elif msg[0] == "saved":
+                if self.video is not None:
+                    video, self.video = self.video, None
+                    path = video.close(video.path.with_name(f"{msg[1]}.mp4"))
+                    self.say(f"  video {path.name}: {video.frames / A.FPS:.0f} s")
+            elif msg[0] == "ended":
+                self.preview_row = None
+                keep.append(msg)
+            else:
+                keep.append(msg)
+        for msg in keep:
+            self.q.put(msg)
+        super().drain()
+
+    def show_live(self) -> None:
+        enc = dict(self.live_enc)
+        q_enc = self.urdf(enc)
+        v = None
+        if self.tracker is not None and self.logger is not None:
+            now = time.time_ns()
+            bodies = {b: R.pose(pos, rot) for b, (t_ns, pos, rot) in self.logger.latest().items()
+                      if now - t_ns < V.STALE_S * 1e9}
+            if "base" in bodies:
+                v = self.tracker.step(bodies, q_enc)
+        if v is not None:
+            V.put(self.model, self.data, v)
+            self.model.geom_rgba[self.enc_geoms] = self.enc_rgba
+            self.model.geom_rgba[self.mc_geoms] = self.mc_rgba
+        else:
+            self.show_arm(enc, None)
+        row = self.preview_row
+        stray = self.stray if row is not None else None
+        self.show_sim(row, bad=stray is not None and stray.max() > 0.8 * P.TRACK_DEG)
+        prev = self.plan.prev if self.plan is not None else None
+        sim = P.to_arm(self.settings, prev.q[row]) if prev is not None and row is not None else {}
+        lines = [f"{'arm deg':15s} {'encoder':>8s} {'OptiTrack':>9s} {'sim':>8s} {'off path':>8s}"]
+        for i, j in enumerate(P.JOINTS):
+            mc = "" if v is None or j not in v.q_mocap else f"{V.arm_deg(j, v.q_mocap[j], self.urdf_map):9.1f}"
+            lines.append(f"{j:15s} {enc.get(j, math.nan):8.1f} {mc:>9s} {sim.get(j, math.nan):8.1f} "
+                         + ("" if stray is None else f"{stray[i]:8.1f}"))
+        head = "LIVE: blue = encoders, orange = OptiTrack, green = sim preview"
+        progress = ""
+        if prev is not None and row is not None:
+            target = prev.targets[self.run_seg]
+            lag = self.run_elapsed - prev.t[row]
+            progress = (f"target {self.run_seg + 1} of {len(prev.targets)}: {target.name}   "
+                        f"{self.run_elapsed:6.1f} / {prev.total_s:.0f} s   arm {lag:+.1f} s behind the preview")
+            self.follow(min(self.run_elapsed, prev.total_s))
+        if v is None and self.tracker is not None:
+            lines.append("\nOptiTrack: no base body seen yet")
+        body = "\n".join(lines)
+        worst = "" if stray is None else f"furthest off the preview's path: {stray.max():.1f} deg (stops at " \
+                                         f"{P.TRACK_DEG:g})"
+        self.info.configure(text=f"{head}\n{self.trial or ''}\n{progress}\n{worst}\n\n{body}",
+                            fg="red" if stray is not None and stray.max() > 0.8 * P.TRACK_DEG else "black")
+        self.live_text = f"{self.trial or ''}\n{progress or time.strftime('%H:%M:%S')}\n{head}\n{worst}\n\n{body}"
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--checkpoint", type=Path, help="the policy (default: the newest runs/posedash_dr*/model_*.pt)")
+    parser.add_argument("--targets", type=Path, help="P3's targets file (default: bank targets, dry runs only)")
+    args = parser.parse_args()
+    root = tk.Tk()
+    PolicyApp(root, args.checkpoint, args.targets)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

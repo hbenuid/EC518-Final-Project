@@ -296,6 +296,7 @@ def test_evaluate_reads_settled_errors(tmp_path):
     ppo.save(str(path))
     settled = evaluate.evaluate("ArmReachPose", path, nworld=2, hold=5.0)
     assert settled.distance.shape == (4,) and settled.angle.shape == (4,)
+    assert settled.speed.shape == (4,) and (settled.speed >= 0).all()
     assert np.isfinite(settled.distance).all() and (settled.angle >= 0).all() and (settled.angle <= 180).all()
 
 
@@ -325,3 +326,76 @@ def test_tasks_register_with_playground():
         env_registry.get(env_id)
     env = env_registry.get("ArmJointTrack-base_yaw").env_builder(nworld=2, device="cpu")
     assert env.reset().observation["policy"].shape == (2, tasks.HORIZON + 4)
+
+
+# ---- ArmReachPoseDash: the pose reach under the real arm's rules (PLAN.md P2) -------------------------------------
+
+
+def test_dash_bounds_keep_the_dashboard_and_hold_the_preset():
+    low, high = tasks.dash_bounds()
+    dash_low, dash_high = actuator.dashboard_range(tasks.POSE_JOINTS)
+    m = scene.arm(tasks.POSE_VARIANT).compile()
+    assert (low >= dash_low).all() and (high <= dash_high).all()
+    for i, j in enumerate(tasks.POSE_JOINTS):
+        if j not in tasks.DASH_WIDEN:
+            assert m.joint(j).range[0] <= low[i] and high[i] <= m.joint(j).range[1]
+    preset = actuator.preset(tasks.POSE_JOINTS)
+    assert (low < preset).all() and (preset < high).all()  # the real arm's preset, past the URDF's -120 shoulder
+    i = tasks.POSE_JOINTS.index("wrist_roll")
+    assert high[i] - low[i] == pytest.approx(2 * (tasks.WRIST_ROLL_SPAN - tasks.JOINT_MARGIN))
+
+
+def test_pose_dash_bank_holds_holdable_clear_poses_inside_the_bounds():
+    from simgap.sim import clearance
+
+    poses, tips, quats = tasks.pose_dash_bank(16)
+    low, high = tasks.dash_bounds()
+    m = scene.arm("all").compile()
+    d = mujoco.MjData(m)
+    clear = clearance.Clearance(moving=tasks.POSE_JOINTS, slack_deg=0.0)
+    for q, tip in zip(poses, tips, strict=True):
+        assert (low <= q).all() and (q <= high).all()
+        assert actuator.holdable(m, q, data=d, joints=tasks.POSE_JOINTS)
+        assert d.site(scene.TIP_SITE).xpos == pytest.approx(tip)
+        assert clear.measure(dict(zip(tasks.POSE_JOINTS, q, strict=True))).problem() is None
+    assert quats.shape == (16, 4)
+
+
+@pytest.mark.parametrize("dr", [False, True])
+def test_pose_dash_env_starts_at_the_preset_and_moves_at_the_speed_it_is_given(dr):
+    """Past the URDF's shoulder range: the model takes the dashboard's (DASH_WIDEN). The observation is
+    ArmReachPose's. The action is joint speed: 0 holds the arm where it is, 1 moves a joint at its dashboard speed."""
+    env = build(tasks.pose_dash_env(dr=dr, bank_size=16, start_share=1.0))
+    obs = env.reset().observation["policy"]
+    assert obs.shape == (NWORLD, 6 + 6 + 3 + 3 + 6 + 6 + 6)
+    sim = env.device_layer.sim
+    adr = [int(sim.mj_model.joint(C.ATTACHMENT_PREFIX + j).qposadr[0]) for j in tasks.POSE_JOINTS]
+    preset = actuator.preset(tasks.POSE_JOINTS)
+    assert sim.data.qpos[:, adr].numpy() == pytest.approx(np.tile(preset, (NWORLD, 1)), abs=1e-5)
+    for _ in range(50):  # 1 s holding still
+        ts = env.step({"actions": torch.zeros(NWORLD, 6)})
+    assert np.degrees(np.abs(sim.data.qpos[:, adr].numpy() - preset)).max() < 1.0
+    small = torch.full((NWORLD, 6), 0.9 * tasks.DASH_DEADZONE)
+    small[:, ::2] *= -1
+    for _ in range(50):  # 1 s of small speeds, inside the dead zone: still holding
+        ts = env.step({"actions": small})
+    assert np.degrees(np.abs(sim.data.qpos[:, adr].numpy() - preset)).max() < 1.0
+    action = torch.zeros(NWORLD, 6)
+    action[:, 0] = 1.0  # base_yaw at full speed, 2 s
+    for _ in range(100):
+        ts = env.step({"actions": action})
+    moved = np.degrees(sim.data.qpos[:, adr].numpy() - preset)
+    speed = np.degrees(actuator.session_caps(joints=("base_yaw",)).speed[0])
+    assert 2 * speed - 3.0 < moved[:, 0].min() and moved[:, 0].max() < 2 * speed + 1.0  # minus the ramp's start
+    assert np.abs(moved[:, 1:]).max() < 1.0
+    assert torch.isfinite(ts.observation["policy"]).all()
+
+
+def test_still_near_target_costs_only_near_the_target():
+    qd = torch.tensor([[1.0, 0.0], [1.0, 0.0]])
+    eye = torch.eye(3).reshape(1, 9).repeat(2, 1)
+    f = {"qd": qd, "tip": torch.zeros(2, 3), "target": torch.tensor([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]),
+         "tip_rot": eye, "target_rot": eye}
+    cost = tasks._still_near_target(f, qd="qd", pos_a="target", pos_b="tip", rot_a="target_rot", rot_b="tip_rot",
+                                    sigma_pos=0.03, sigma_rot=0.3)
+    assert cost[0] == pytest.approx(1.0) and cost[1] < 1e-6

@@ -118,6 +118,14 @@ live policy loop (D12).
 M2 and M3 are fitted on the **same** recorded rollouts, differing only in which angle they treat as the real state.
 That isolates the sensor, which is what H3 is about.
 
+**The live policy loop** (`simgap.record.policy`; its window, `simgap.record.policy_app`). Every 20 ms it reads the six
+encoders, builds the sim's observation from them, asks the policy for each joint's speed, moves each joint's target as
+the sim does and sends it at the dashboard's speed and ramp. Before anything moves, the same policy runs in sim from
+where the arm stands through the same targets and back, and every pose is checked as a route is. On the arm, a joint
+more than 10° from the preview's path stops the run. The arm may lag the sim, so a pose is compared with the preview's
+from 2 s before to 0.5 s after the same moment, the closest counting; the window shows the three arms (encoders,
+OptiTrack, the preview) together.
+
 **Reaching.** Targets are pose targets, drawn where the sim check passes (E0 step 5). The training targets (used to record the rollouts the delta models
 fit) and the 10 held-out **test targets** are disjoint, fixed in config before recording. Each method runs each test
 target 3 times.

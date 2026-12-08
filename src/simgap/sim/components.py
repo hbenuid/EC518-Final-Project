@@ -272,9 +272,15 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         quats: Sequence[Sequence[float]] | None = None,
         target: str = "target",
         resample: Sequence[float] = (2.0, 4.0),
+        starts: Sequence[Sequence[float]] | None = None,
+        start_share: float = 0.0,
     ):
+        """starts, start_share: that share of episodes starts in one of `starts` (e.g. the real arm's preset) instead of
+        a bank pose."""
         self._joints, self._actuators = list(joints), list(actuators)
         self._poses_np, self._tips_np = np.asarray(poses, np.float32), np.asarray(tips, np.float32)
+        self._starts_np = None if starts is None else np.asarray(starts, np.float32)
+        self._start_share = float(start_share)
         self._quats_np = None if quats is None else np.asarray(quats, np.float32)
         if self._quats_np is not None and self._quats_np.shape != (len(self._tips_np), 4):
             raise ValueError(f"quats must be one (w, x, y, z) per tip, not {self._quats_np.shape}")
@@ -286,6 +292,7 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         self._poses = torch.as_tensor(self._poses_np, device=dev)
         self._tips = torch.as_tensor(self._tips_np, device=dev)
         self._quats = None if self._quats_np is None else torch.as_tensor(self._quats_np, device=dev)
+        self._starts = None if self._starts_np is None else torch.as_tensor(self._starts_np, device=dev)
         self._qpos = torch.tensor([int(model.joint(j).qposadr[0]) for j in self._joints], device=dev)
         self._dof = torch.tensor([int(model.joint(j).dofadr[0]) for j in self._joints], device=dev)
         self._ctrl = torch.tensor([model.actuator(a).id for a in self._actuators], device=dev)
@@ -309,6 +316,9 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         sim = self._env.device_layer.sim
         n = self._env.nworld
         q = self._poses[torch.randint(len(self._poses), (n,), device=self._poses.device)]
+        if self._starts is not None and self._start_share > 0.0:
+            start = self._starts[torch.randint(len(self._starts), (n,), device=self._starts.device)]
+            q = torch.where((torch.rand(n, device=q.device) < self._start_share)[:, None], start, q)
         m = env_mask[:, None]
         sim.data.qpos[:, self._qpos] = torch.where(m, q, sim.data.qpos[:, self._qpos])
         sim.data.qvel[:, self._dof] = torch.where(m, 0.0, sim.data.qvel[:, self._dof])
@@ -326,3 +336,78 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         self._move_target(due)
         self._since = torch.where(due, 0.0, self._since)
         self._next = torch.where(due, self._draw_times(n, self._since.device), self._next)
+
+
+
+class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
+    """The policy's action as joint speeds (PLAN.md P2): each joint's target moves at action * speed, clipped to
+    [low, high], and the driver's ramp (`RampCommands`, after this) follows it. An action of 0 holds the target still,
+    so a policy that wiggles has to keep changing its action, which the task's action-rate penalty prices.
+
+    A world just reset starts its target at its measured joint angles. The action is held over a control step, so
+    integrating it every substep moves the target action * speed * dt per step, which is what the real arm's loop
+    (P4) does once per step, starting from the encoders' angles.
+
+    deadzone: an action under this, in absolute value, counts as 0, so a policy's small corrections cannot start a
+    back-and-forth; a move is at least deadzone * speed (not rescaled). The real arm's loop applies the same rule.
+    """
+
+    def __init__(
+        self,
+        name: str = "velocity",
+        *,
+        key: str,
+        joints: Sequence[str],
+        speed: Sequence[float],
+        low: Sequence[float],
+        high: Sequence[float],
+        deadzone: float = 0.0,
+        nworld: int = 1,
+        xpu_device: str = "cuda:0",
+        simulation_timestep: float | None = None,
+    ):
+        """speed: each joint's cap (`actuator.session_caps`), rad/s. low, high: the target's bounds, rad."""
+        if simulation_timestep is None:
+            raise ValueError("VelocityTargets needs the simulation timestep (the builder injects it)")
+        if not 0.0 <= deadzone < 1.0:
+            raise ValueError(f"deadzone must be in [0, 1), not {deadzone}")
+        self._deadzone = float(deadzone)
+        self._name, self._key, self._joints = name, key, list(joints)
+        dev = torch.device(xpu_device)
+
+        def per_joint(x) -> torch.Tensor:
+            return torch.as_tensor(np.asarray(x, np.float32), device=dev)
+
+        self._speed, self._low, self._high = per_joint(speed), per_joint(low), per_joint(high)
+        self._dt = float(simulation_timestep)
+        self._target = torch.zeros(nworld, len(self._joints), device=dev)
+        self._fresh = torch.ones(nworld, dtype=torch.bool, device=dev)
+        self._qpos_ids: torch.Tensor | None = None
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def initialize(self, simulator) -> None:
+        ids = [int(simulator.mj_model.joint(j).qposadr[0]) for j in self._joints]
+        self._qpos_ids = torch.tensor(ids, device=self._target.device)
+
+    def reset(self, env_mask: torch.Tensor | None = None) -> None:
+        mask = torch.ones_like(self._fresh) if env_mask is None else env_mask.to(torch.bool)
+        self._fresh |= mask
+
+    def produced_substep_commands_keys(self) -> set[str]:
+        return {self._key}
+
+    def consumed_substep_commands_spec(self) -> Mapping[str, specs.Array]:
+        return {self._key: specs.Array(shape=(), dtype=float)}  # a key-only placeholder, as reaf's own processors use
+
+    def process_substep_commands(self, simulator, substep_commands: MutableMapping[str, torch.Tensor]) -> None:
+        action = substep_commands[self._key].to(self._target.dtype).clamp(-1.0, 1.0)
+        action = torch.where(action.abs() < self._deadzone, torch.zeros_like(action), action)
+        q = simulator.data.qpos[:, self._qpos_ids].to(self._target.dtype)
+        self._target = torch.where(self._fresh[:, None], q, self._target)
+        self._fresh[:] = False
+        self._target = torch.minimum(torch.maximum(self._target + action * self._speed * self._dt, self._low),
+                                     self._high)
+        substep_commands[self._key] = self._target.clone()
