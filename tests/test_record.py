@@ -438,11 +438,11 @@ def test_trial_video_keeps_real_time_and_takes_its_name_when_saved(tmp_path):
     pytest.importorskip("imageio_ffmpeg")
     import imageio.v2 as imageio
 
-    from simgap.record.app import FPS, TrialVideo, overlay
+    from simgap.record.app import FPS, TrialVideo, compose
 
     partial = tmp_path / "videos" / "e1_x_r1.partial.mp4"
     video = TrialVideo(partial)
-    frame = overlay(np.zeros((520, 720, 3), np.uint8), "e1_x_r1\nblue = encoders, orange = OptiTrack")
+    frame = compose(np.zeros((520, 720, 3), np.uint8), "0:08.03 / 0:14.00", "e1_x_r1\nblue = encoders, orange = OptiTrack")
     start = time.monotonic()
     while time.monotonic() - start < 1.0:
         video.offer(frame)
@@ -450,6 +450,20 @@ def test_trial_video_keeps_real_time_and_takes_its_name_when_saved(tmp_path):
     path = video.close(tmp_path / "videos" / "e1_x_r1.mp4")
     assert path.name == "e1_x_r1.mp4" and path.exists() and not partial.exists()
     assert abs(imageio.get_reader(path).count_frames() - FPS) <= 4
+
+
+def test_the_video_leaves_the_view_uncovered_and_the_run_clock_reads_hundredths():
+    """The text and the run's time go on a panel beside the view, never over the arm (the user's call, Dec 8), and the
+    run's time reads to 0.01 s."""
+    pytest.importorskip("tkinter")
+    from simgap.record.app import PANEL_W, _clock, compose
+
+    view = np.full((520, 720, 3), 90, np.uint8)
+    frame = compose(view, "0:08.03 / 0:14.00", "e2_pose_dr_test-01_r1\n" + "\n".join(["x" * 70] * 30))
+    assert frame.shape == (520, 720 + PANEL_W, 3)
+    assert np.array_equal(frame[:, :720], view)
+    assert (frame[:, 720:] != frame[0, -1]).any()   # something is written on the panel
+    assert _clock(8.034) == "0:08.03" and _clock(59.999) == "1:00.00" and _clock(-0.004) == "0:00.00"
 
 
 # ---- replaying a recording in sim --------------------------------------------------------------------------------------

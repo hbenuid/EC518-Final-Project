@@ -25,7 +25,10 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
 - **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
   arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
   goes silent for 0.25 s.
-- **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`.
+- **Run time**: while the policy runs, its time (m:ss.ss of the planned total, the loop's own clock) is written big
+  above the angles, and at the top of the video's panel.
+- **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`, nothing written over the arm, with
+  a panel to its right: the run's time big, then the text beside the view.
 - **Dry run** drives simulated boards instead of the arm, into the session folder's name plus `_dry`.
 - **Rest and sync** (the "record" box): the session's noise floor and sync moves (docs/data.md), recorded into the
   same session folder as its policy runs: rest, then a sync move, before them, and a sync move again after. They run
@@ -205,8 +208,9 @@ class RecordingApp(A.App):
         self.steps.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
         self.steps.bind("<<ListboxSelect>>", self._jump)
+        self._clock_label(right)
         self.info = tk.Label(right, font=MONO, justify="left", anchor="nw", width=64, height=20, bg="#f6f6f8")
-        self.info.pack(fill="x", pady=(6, 0))
+        self.info.pack(fill="x")
 
         bar = ttk.Frame(r, padding=6)
         bar.pack(fill="x")
@@ -218,7 +222,7 @@ class RecordingApp(A.App):
         self._scale_lock = False
         self.scale = ttk.Scale(bar, from_=0.0, to=1.0, orient="horizontal", command=self._scrub)
         self.scale.pack(side="left", fill="x", expand=True, padx=6)
-        self.time_lbl = ttk.Label(bar, text="0:00.0 / 0:00.0", width=20)
+        self.time_lbl = ttk.Label(bar, text="0:00.00 / 0:00.00", width=20)
         self.time_lbl.pack(side="left")
 
         run = ttk.Frame(r, padding=6)
@@ -443,6 +447,7 @@ class RecordingApp(A.App):
         self.stop_lbl.configure(bg="#d11a1a")
         self.live_enc = {}
         self.preview_row = None
+        self.run_elapsed, self.run_clock = 0.0, ""
         self.tracker = None
         with_mocap = self.mocap_on.get() and not dry
         if self.registration is not None and with_mocap:
@@ -613,13 +618,14 @@ class RecordingApp(A.App):
             lines.append(f"{j:15s} {enc.get(j, math.nan):8.1f} {mc:>9s} {sim.get(j, math.nan):8.1f} "
                          + ("" if stray is None else f"{stray[i]:8.1f}"))
         head = ("LIVE: orange = OptiTrack, green = sim preview" + (", blue = encoders" if self.show_enc.get() else
-                                                                     " (tick 'encoder arm' for the encoders' blue)"))
+                                                                     "\n(tick 'encoder arm' for the encoders' blue)"))
         progress = ""
         if prev is not None and row is not None:
             target = prev.targets[self.run_seg]
             lag = self.run_elapsed - prev.t[row]
+            self.run_clock = f"{A._clock(self.run_elapsed)} / {A._clock(prev.total_s)}"
             progress = (f"target {self.run_seg + 1} of {len(prev.targets)}: {target.name}   "
-                        f"{self.run_elapsed:6.1f} / {prev.total_s:.0f} s   arm {lag:+.1f} s behind the preview")
+                        f"arm {lag:+.2f} s behind the preview")
             self.follow(min(self.run_elapsed, prev.total_s))
         if v is None and self.tracker is not None:
             lines.append("\nOptiTrack: no base body seen yet")
