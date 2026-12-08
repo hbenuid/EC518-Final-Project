@@ -16,7 +16,8 @@ Every POLICY_DT (20 ms) the loop:
    (q - qd x 2 ms), as the env's does: MuJoCo computes the tip before it integrates the step;
 3. asks the policy for its action, each joint's speed as a share of its dashboard speed, and moves each joint's
    target by action x speed x 20 ms inside `tasks.dash_bounds()` (`SpeedTargets`, the twin of
-   `components.VelocityTargets`; the targets start at the encoders' angles, so an action of 0 holds still);
+   `components.VelocityTargets`; the targets start at the encoders' angles, and an action under the dead zone,
+   0.2, holds still);
 4. sends each joint whose target moved (0xF5) at the dashboard's saved speed and ramp, inside its Min / Max.
 
 Safety (PLAN.md D12, AGENTS.md):
@@ -171,21 +172,25 @@ def observation(q, qd, tip_pos, tip_mat, target: Target, last_action) -> np.ndar
 
 class SpeedTargets:
     """Policy action -> joint targets, as `components.VelocityTargets` makes them: the action, clipped to [-1, 1], is
-    each joint's speed as a share of its dashboard speed (`actuator.session_caps`), and the target moves
+    each joint's speed as a share of its dashboard speed (`actuator.session_caps`), an action under `deadzone`
+    (`tasks.DASH_DEADZONE`) in absolute value counts as 0 (larger ones pass unchanged), and the target moves
     action x speed every physics substep, clipped to `tasks.dash_bounds()`. It starts at the measured angles.
     moving: only these joints move; the others' speed is 0, so they hold (a first run on the arm moves one joint,
     AGENTS.md). None: all."""
 
-    def __init__(self, start_q, low=None, high=None, speed=None, moving: Sequence[str] | None = None):
+    def __init__(self, start_q, low=None, high=None, speed=None, moving: Sequence[str] | None = None,
+                 deadzone: float = tasks.DASH_DEADZONE):
         if low is None or high is None:
             low, high = tasks.dash_bounds()
         self.low, self.high = np.asarray(low, float), np.asarray(high, float)
         self.speed = actuator.session_caps(joints=JOINTS).speed if speed is None else np.asarray(speed, float)
         self.target = np.asarray(start_q, float).copy()
         self.mask = np.array([1.0 if moving is None or j in moving else 0.0 for j in JOINTS])
+        self.deadzone = float(deadzone)
 
     def substep(self, action, dt: float = C.TIMESTEP) -> np.ndarray:
-        a = np.clip(np.asarray(action, float), -1.0, 1.0) * self.mask
+        a = np.clip(np.asarray(action, float), -1.0, 1.0)
+        a = np.where(np.abs(a) < self.deadzone, 0.0, a) * self.mask
         self.target = np.minimum(np.maximum(self.target + a * self.speed * dt, self.low), self.high)
         return self.target.copy()
 
@@ -711,6 +716,7 @@ def save(trial_dir: Path, *, method: str, policy: Policy, prev: Preview, check: 
                     for i, t in enumerate(prev.targets)],
         "loop": {"policy_dt_s": C.POLICY_DT, "velocity_tau_s": VEL_TAU,
                  "action": "each joint's speed, a share of its dashboard speed (components.VelocityTargets)",
+                 "deadzone": tasks.DASH_DEADZONE,
                  "speed_rad_s": actuator.session_caps(joints=JOINTS).speed.tolist(),
                  "steps": len(plog.t_ns), **plog.rate(),
                  "stale_reads": int(np.sum(plog.stale)) if plog.stale else 0,

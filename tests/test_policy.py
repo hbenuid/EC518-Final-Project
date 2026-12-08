@@ -95,7 +95,7 @@ def test_the_speed_targets_are_the_envs():
     sim = P.PreviewSim()
     env_targets = VelocityTargets(key="ctrl", joints=[PRE + j for j in P.JOINTS], speed=SPEED.tolist(),
                                   low=low.tolist(), high=high.tolist(), xpu_device="cpu",
-                                  simulation_timestep=C.TIMESTEP)
+                                  simulation_timestep=C.TIMESTEP, deadzone=tasks.DASH_DEADZONE)
     start = actuator.preset(P.JOINTS)
     qpos = torch.zeros(1, sim.model.nq, dtype=torch.float64)
     qpos[0, sim.qadr] = torch.as_tensor(start)
@@ -103,14 +103,21 @@ def test_the_speed_targets_are_the_envs():
     env_targets.initialize(fake)
     ours = P.SpeedTargets(start)
     rng = np.random.default_rng(1)
-    actions = [np.zeros(6)] + [rng.uniform(-1.5, 1.5, size=6) for _ in range(30)] + [np.ones(6)] * 700
+    dz = tasks.DASH_DEADZONE
+    inside, outside = np.full(6, dz - 0.01) * [1, -1, 1, -1, 1, -1], np.full(6, dz + 0.01) * [1, -1, 1, -1, 1, -1]
+    actions = ([np.zeros(6), inside] + [rng.uniform(-1.5, 1.5, size=6) for _ in range(30)] + [outside]
+               + [np.ones(6)] * 700)
     for a in actions:
         for _ in range(round(C.POLICY_DT / C.TIMESTEP)):
             cmd = {"ctrl": torch.as_tensor(a[None], dtype=torch.float32)}
             env_targets.process_substep_commands(fake, cmd)
+        before = ours.target.copy()
         np.testing.assert_allclose(ours(a), cmd["ctrl"][0].numpy(), atol=1e-4)   # the env sums in float32
-        if not a.any():
-            assert ours.target == pytest.approx(start)   # 0 holds still
+        if (np.abs(a) < dz).all():
+            assert ours.target == pytest.approx(before)   # inside the dead zone: holds still
+        elif a is outside:
+            moved = ours.target - before   # just outside: moves at the action's own speed, not rescaled
+            np.testing.assert_allclose(moved, outside * SPEED * C.POLICY_DT, atol=1e-9)
     assert ours.target == pytest.approx(high)   # clipped at the bounds
 
 
