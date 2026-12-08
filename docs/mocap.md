@@ -153,6 +153,13 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   strip, F4 on the forearm's side strip, G4 on the gripper cage (robotic-arm, pinned at `6d5fb21`). Motive's bodies
   are re-made from all their balls, then re-registered: `register --natnet` refuses a body whose Motive ball count
   differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5_old` predates the new balls. Every registration made before the 19-ball bodies ends in `_old` (Dec 8): the windows use the newest that doesn't, and refuse a run with OptiTrack while there is none.
+- **The 19-ball bodies, Dec 8.** Motive's four bodies were re-made from all their balls and registered as
+  `runs/mocap/2026-12-08_natnet`: base 1.9 mm RMS, upper arm 2.9, forearm 4.4 (F3 5.4), tip 2.9; the next labellings
+  42, 28, 24 and 10 mm. The same evening the elbow's home sensor fell off and was put back in a new place, so its home
+  angle changed (−40.3 → 5.3, set by the user on the arm; robotic-arm `1c0e0bc`, its limits, preset and URDF offset
+  unchanged). At the preset, OptiTrack minus the encoder, arm degrees: base_yaw −1.2, shoulder_pitch −4.3,
+  elbow_pitch −0.6, forearm_roll −0.9, wrist_pitch +1.0, wrist_roll +0.4. The elbow's old few-degree offset (Dec 6
+  above) went with the old sensor spot, so elbow angles from before Dec 8 compare with later ones only with care.
 - **The encoders against OptiTrack before every run.** Both recording windows (the current one and E1's outdated one) refuse to
   move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
   three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing

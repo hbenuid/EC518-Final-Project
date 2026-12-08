@@ -12,7 +12,9 @@ moves, change it here and say why in the commit.
   checked in sim first, and a live guard stops a run (R3).
 - **OptiTrack** is on demand, with no booking. 19 balls sit on four bodies (robotic-arm `6d5fb21`). The Dec 7 session
   recorded the all-joints set (20 trials) and the every-joint hops (10) in `data/2026-12-07_e1_old`, but no rest, sweeps or
-  sync move. The shoulder and elbow read 5–6° off OptiTrack, a constant offset the encoders cannot see (O7).
+  sync move. The shoulder and elbow read 5–6° off OptiTrack, a constant offset the encoders cannot see (O7). On Dec 8
+  the elbow's home sensor fell off and was put back in a new place (its home angle 5.3, robotic-arm `1c0e0bc`): at the
+  preset the elbow now reads 0.6° from OptiTrack and the shoulder 4.3° (`docs/mocap.md`).
 - **wrist_roll turned the wrong way** (OptiTrack against its encoder in every Dec 7 hop, and the Twin against the real
   gripper). Fixed Dec 8 in robotic-arm and pinned at `d8bd05e` (P1). Re-home wrist_roll before the next run.
 - **Every policy predates D10.** They were trained Nov 17–18 on the repo's old 60 °/s caps, so they are retrained
