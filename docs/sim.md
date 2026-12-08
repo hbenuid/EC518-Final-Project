@@ -400,8 +400,8 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
   - DR shows ArmReach3's pattern. It costs about 1 mm and 1° in the nominal sim, and in randomized sims it holds 14–15 mm
     where nominal drifts to 17–20 mm.
 
-**`ArmReachPoseDash`** (PLAN.md P2, Dec 8). `ArmReachPose` as the real arm may run it. The observation and action are
-the same as `ArmReachPose`'s. Its Nov 18 policies cannot resume here, though: the arm's URDF has changed since (the
+**`ArmReachPoseDash`** (PLAN.md P2, Dec 8). `ArmReachPose` as the real arm may run it. The observation is
+`ArmReachPose`'s, but the action is each joint's speed (below). Its Nov 18 policies could not have resumed here anyway: the arm's URDF has changed since (the
 Dec 5–6 pins flipped three joints' axes, the shoulder's and wrist_roll's among them, and moved link origins). On
 today's model those policies miss by a median 60 cm and 150°, with or without the old caps. So `ArmReachPoseDash`
 trains from scratch. What changes (`tasks.DASH_*`):
@@ -418,14 +418,21 @@ trains from scratch. What changes (`tasks.DASH_*`):
 - **Starts where the arm parks.** Half the episodes start at the dashboard's preset, the rest at bank poses.
 - **Less wiggle.** `ArmReachPose-DR`'s policy (`pose3_sym_dr_s0`), on the arm model and the caps it was trained on,
   settles its tip a median 15 mm and 9.6° from the target, yet its joints still move at a median 14 °/s (p90 22) over
-  the 2 s before each reading: it chatters in place (Dec 8). Three changes:
-  1. The targets pass a first-order low-pass with a 0.1 s time constant (`components.FilteredTargets`). The real
-     arm's policy loop runs the same filter at the same rate (PLAN.md P4). A world just reset takes its first target
-     as is.
-  2. The action-rate penalty is −0.5 instead of −0.01. Like every reward term it is scaled by the 20 ms step, against
-     at most 0.12 per step from the pose terms. A steady move costs next to nothing, and chatter costs a lot.
-  3. A new `still` term costs −2 per (rad/s)² of joint speed, weighted by how close the tip is to its target (3 cm
-     and 17° kernels together): moving on the target costs, moving toward it barely does.
+  the 2 s before each reading: it chatters in place (Dec 8).
+  - **First try, not enough.** Absolute targets through a 0.1 s low-pass, an action-rate penalty of −0.5 (from
+    −0.01), and a `still` term of −2 per (rad/s)² of joint speed near the target. Its first policy
+    (`posedash_dr_s0`, Dec 8) settled 33 mm and 6.4° from its targets, and still moved its joints at 9–11 °/s,
+    reversing about 3 times a second, 3 cm from the target. The penalties were too weak for that chatter: −0.0022
+    and −0.0003 per step, against up to 0.12 from the pose terms.
+  - **Now:**
+    1. The action is each joint's speed, as a share of its dashboard speed (`components.VelocityTargets`). The
+       target moves by action × speed × 20 ms per step, inside `dash_bounds`, and the driver's ramp follows it. An
+       action of 0 holds the target still, so to wiggle a policy has to keep flipping its action. A reset world's
+       target starts at its joint angles. The real arm's loop moves its target the same way (PLAN.md P4).
+    2. The action-rate penalty stays −0.5. Like every reward term it is scaled by the 20 ms step.
+    3. The `still` term is −20 per (rad/s)², weighted by how close the tip is to its target (3 cm and 17° kernels
+       together): 9 °/s of chatter on every joint costs about a fifth of the most the pose terms pay, and moving
+       toward a far target costs next to nothing.
 - `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
 
 **Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:

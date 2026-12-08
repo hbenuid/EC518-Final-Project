@@ -24,7 +24,7 @@ from reaf.simulation.torch import flat_scene as config
 
 from simgap.sim import actuator, clearance, scene
 from simgap.sim import constants as C
-from simgap.sim.components import FilteredTargets, RampCommands, ReachResetter, ReferenceDevice
+from simgap.sim.components import RampCommands, ReachResetter, ReferenceDevice, VelocityTargets
 
 P = C.ATTACHMENT_PREFIX
 
@@ -116,19 +116,27 @@ def _arm_state(variant: str, joints, ranges: tuple[tuple[str, float, float], ...
     ).attach(functools.partial(scene.arm, variant, ranges=ranges), prefix=P)
 
 
-def _device_processors(joints, dr: bool) -> dict[str, config.Component]:
-    """Substep processing of the joint targets, in order: (DR) command delay, then the driver's ramp, under each
-    joint's own caps (wrist_roll's acceleration differs)."""
+def _device_processors(joints, dr: bool, velocity: tuple | None = None) -> dict[str, config.Component]:
+    """Substep processing of the joint targets, in order: (DR) command delay, (with `velocity` = (low, high)) the
+    action as joint speeds integrated into targets within those bounds, then the driver's ramp, under each joint's
+    own caps (wrist_roll's acceleration differs)."""
     caps = actuator.session_caps(joints=joints)
     ramp = config.Component(
         RampCommands, key="arm/ctrl", joints=[P + j for j in joints], kp=[C.KP[j] for j in joints],
         kd=[C.KD[j] for j in joints], speed=caps.speed.tolist(), accel=caps.accel.tolist(),
         deadband=DEADBAND if dr else None,
     )
-    if not dr:
-        return {"ramp": ramp}
-    delay = config.Component(reaf_torch.StochasticSubstepCommands, keys="arm/ctrl", delay=ACTION_DELAY)
-    return {"delay": delay, "ramp": ramp}
+    out = {}
+    if dr:
+        out["delay"] = config.Component(reaf_torch.StochasticSubstepCommands, keys="arm/ctrl", delay=ACTION_DELAY)
+    if velocity is not None:
+        low, high = velocity
+        out["velocity"] = config.Component(
+            VelocityTargets, key="arm/ctrl", joints=[P + j for j in joints], speed=caps.speed.tolist(),
+            low=np.asarray(low, float).tolist(), high=np.asarray(high, float).tolist(),
+        )
+    out["ramp"] = ramp
+    return out
 
 
 DAMPING_RANGE = (0.0, 0.5)  # N*m*s/rad, M1's joint damping for the DRIVEN joints (docs/methods.md)
@@ -480,14 +488,17 @@ DASH_EPISODE_SECONDS = 30.0
 DASH_START_SHARE = 0.5
 # - Against wiggle. ArmReachPose-DR's policy (pose3_sym_dr_s0), on the arm model and caps it was trained on (robotic-arm
 #   8092565, 60 deg/s), settles its tip 15 mm from the target (median) yet still moves its joints at 14 deg/s over the
-#   2 s before each reading (`simgap.sim.evaluate`, Dec 8): it chatters in place.
-#   1. The targets pass a low-pass of time constant TARGET_TAU (`components.FilteredTargets`), here and on the arm.
+#   2 s before each reading (`simgap.sim.evaluate`, Dec 8): it chatters in place. A first try (absolute targets through
+#   a 0.1 s low-pass, the action-rate penalty -0.5, a joint-speed cost of -2 near the target) still chattered at
+#   9-11 deg/s, reversing about 3 times a second, 3 cm from the target (posedash_dr_s0, Dec 8). So:
+#   1. The action is each joint's speed, as a share of its dashboard speed (`components.VelocityTargets`): 0 holds
+#      the target still. The real arm's loop integrates it the same way (P4).
 #   2. Changing the action costs DASH_ACTION_RATE per unit^2 (ArmReachPose: -0.01).
 #   3. Joint speed costs STILL_WEIGHT per (rad/s)^2, weighted by how close the tip is to its target (the middle
-#      position and orientation kernels: 3 cm, 17 deg). [DESIGN]
-TARGET_TAU = 0.1  # s
+#      position and orientation kernels: 3 cm, 17 deg). 9 deg/s of chatter on every joint costs about a fifth of the
+#      most the pose terms pay. [DESIGN]
 DASH_ACTION_RATE = -0.5
-STILL_WEIGHT = -2.0
+STILL_WEIGHT = -20.0
 
 
 def dash_ranges() -> tuple[tuple[str, float, float], ...]:
@@ -539,17 +550,6 @@ def pose_dash_bank(size: int = DASH_BANK_SIZE, seed: int = 0) -> tuple[np.ndarra
         if len(poses) == size:
             return np.array(poses), np.array(tips), np.array(quats)
     raise RuntimeError(f"only {len(poses)} holdable, clear poses in {50 * size} draws")
-
-
-def _filtered_actions(low, high) -> dict[str, config.Component]:
-    """Policy action in [-1, 1] -> joint target in [low, high], through the TARGET_TAU low-pass."""
-    alpha = 1.0 - math.exp(-C.POLICY_DT / TARGET_TAU)
-    return {
-        "targets": config.Component(
-            FilteredTargets, output_key="arm/ctrl", low=np.asarray(low, float).tolist(),
-            high=np.asarray(high, float).tolist(), alpha=alpha,
-        )
-    }
 
 
 def _rotation(features, key: str) -> torch.Tensor:
@@ -680,11 +680,10 @@ def pose_dash_env(
 ) -> config.Environment:
     """`pose_env` under the real arm's rules (PLAN.md P2), for the policy that runs on the arm.
 
-    The same observation and action as `pose_env` (its Nov 18 policies predate the URDF's Dec 5-6 changes, so they
-    cannot resume here: docs/sim.md). What changes (the DASH_ constants):
-    targets and actions within `dash_bounds`, DASH_WIDEN joints on the dashboard's range in the sim's model too,
-    targets also clear of the table and the arm (`pose_dash_bank`), longer holds and episodes, start_share of
-    episodes from the dashboard's preset, the targets through a TARGET_TAU low-pass, and the wiggle penalties.
+    The same observation as `pose_env`, but the action is each joint's speed (`components.VelocityTargets`), not its
+    target. What else changes (the DASH_ constants): targets within `dash_bounds`, DASH_WIDEN joints on the
+    dashboard's range in the sim's model too, targets also clear of the table and the arm (`pose_dash_bank`), longer
+    holds and episodes, start_share of episodes from the dashboard's preset, and the wiggle penalties.
     """
     return _pose_env(dr, resample, reward, episode_seconds, dashboard=True, bank_size=bank_size,
                      start_share=start_share)
@@ -753,10 +752,13 @@ def _pose_env(
     }
     return config.Environment(
         base_scene=_base_scene(target=True, target_axes=True),
-        device_layer=config.DeviceLayer(devices=devices, command_processors=_device_processors(joints, dr)),
+        device_layer=config.DeviceLayer(
+            devices=devices, command_processors=_device_processors(joints, dr, (low, high) if dashboard else None),
+        ),
         task_layer=config.TaskLayer(
             rewards=rewards, metrics=metrics, command_feature_producers=_action_history(n),
-            command_processors=_filtered_actions(low, high) if dashboard else _absolute_actions(low, high),
+            # The dashboard task's action is a speed in [-1, 1]; VelocityTargets turns it into targets.
+            command_processors=_absolute_actions([-1.0] * n, [1.0] * n) if dashboard else _absolute_actions(low, high),
         ),
         observation_adapter={"policy": config.ObsGroup(terms=observations, enable_noise=dr)},
         resetters=resetters,

@@ -19,7 +19,7 @@ from reaf.simulation.torch import flat_scene  # noqa: E402
 
 from simgap.sim import actuator, scene, tasks  # noqa: E402
 from simgap.sim import constants as C  # noqa: E402
-from simgap.sim.components import FilteredTargets, ReferenceDevice, ramp_step  # noqa: E402
+from simgap.sim.components import ReferenceDevice, ramp_step  # noqa: E402
 
 NWORLD = 4
 
@@ -361,24 +361,10 @@ def test_pose_dash_bank_holds_holdable_clear_poses_inside_the_bounds():
     assert quats.shape == (16, 4)
 
 
-def test_filtered_targets_low_pass_each_world_from_its_first_target():
-    f = FilteredTargets(output_key="ctrl", low=[-1.0, 0.0], high=[1.0, 2.0], alpha=0.25, xpu_device="cpu")
-    first = f.process_commands({"actions": torch.zeros(2, 2)})["ctrl"]
-    torch.testing.assert_close(first, torch.tensor([[0.0, 1.0], [0.0, 1.0]]))  # the first target, as is
-    step = f.process_commands({"actions": torch.ones(2, 2)})["ctrl"]  # raw jumps to [1, 2]
-    torch.testing.assert_close(step, torch.tensor([[0.25, 1.25], [0.25, 1.25]]))
-    f.reset(torch.tensor([True, False]))
-    after = f.process_commands({"actions": torch.full((2, 2), 5.0)})["ctrl"]  # clipped to [1, 2]
-    torch.testing.assert_close(after[0], torch.tensor([1.0, 2.0]))  # the world just reset: its first target
-    torch.testing.assert_close(after[1], torch.tensor([0.4375, 1.4375]))  # the other keeps filtering
-    with pytest.raises(ValueError):
-        FilteredTargets(output_key="ctrl", low=[0.0], high=[1.0], alpha=0.0, xpu_device="cpu")
-
-
 @pytest.mark.parametrize("dr", [False, True])
-def test_pose_dash_env_starts_at_the_preset_and_holds_it(dr):
+def test_pose_dash_env_starts_at_the_preset_and_moves_at_the_speed_it_is_given(dr):
     """Past the URDF's shoulder range: the model takes the dashboard's (DASH_WIDEN). The observation is
-    ArmReachPose's, so its policies resume here."""
+    ArmReachPose's. The action is joint speed: 0 holds the arm where it is, 1 moves a joint at its dashboard speed."""
     env = build(tasks.pose_dash_env(dr=dr, bank_size=16, start_share=1.0))
     obs = env.reset().observation["policy"]
     assert obs.shape == (NWORLD, 6 + 6 + 3 + 3 + 6 + 6 + 6)
@@ -386,11 +372,17 @@ def test_pose_dash_env_starts_at_the_preset_and_holds_it(dr):
     adr = [int(sim.mj_model.joint(C.ATTACHMENT_PREFIX + j).qposadr[0]) for j in tasks.POSE_JOINTS]
     preset = actuator.preset(tasks.POSE_JOINTS)
     assert sim.data.qpos[:, adr].numpy() == pytest.approx(np.tile(preset, (NWORLD, 1)), abs=1e-5)
-    low, high = tasks.dash_bounds()
-    action = torch.tensor(2 * (preset - (low + high) / 2) / (high - low), dtype=torch.float32).repeat(NWORLD, 1)
-    for _ in range(50):
-        ts = env.step({"actions": action})
+    for _ in range(50):  # 1 s holding still
+        ts = env.step({"actions": torch.zeros(NWORLD, 6)})
     assert np.degrees(np.abs(sim.data.qpos[:, adr].numpy() - preset)).max() < 1.0
+    action = torch.zeros(NWORLD, 6)
+    action[:, 0] = 1.0  # base_yaw at full speed, 2 s
+    for _ in range(100):
+        ts = env.step({"actions": action})
+    moved = np.degrees(sim.data.qpos[:, adr].numpy() - preset)
+    speed = np.degrees(actuator.session_caps(joints=("base_yaw",)).speed[0])
+    assert 2 * speed - 3.0 < moved[:, 0].min() and moved[:, 0].max() < 2 * speed + 1.0  # minus the ramp's start
+    assert np.abs(moved[:, 1:]).max() < 1.0
     assert torch.isfinite(ts.observation["policy"]).all()
 
 

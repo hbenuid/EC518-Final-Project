@@ -17,7 +17,6 @@ from collections.abc import Mapping, MutableMapping, Sequence
 import numpy as np
 import torch
 from dm_env import specs
-from reaf.core import commands_processor
 from reaf.simulation import torch as reaf_torch
 
 
@@ -339,66 +338,68 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         self._next = torch.where(due, self._draw_times(n, self._since.device), self._next)
 
 
-class FilteredTargets(commands_processor.CommandsProcessor):
-    """Policy action in [-1, 1] -> joint target in [low, high], through a first-order low-pass (PLAN.md P2).
 
-    target_t = target_{t-1} + alpha * (raw_t - target_{t-1}), with raw_t the action mapped onto [low, high] as
-    `tasks._absolute_actions` maps it. A world just reset takes its first raw target as is. alpha = 1 - exp(-dt / tau)
-    for a time constant tau at control step dt (`tasks.TARGET_TAU`). The real arm's policy loop runs the same filter at
-    the same rate (P4), so the policy meets the same targets there.
+class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
+    """The policy's action as joint speeds (PLAN.md P2): each joint's target moves at action * speed, clipped to
+    [low, high], and the driver's ramp (`RampCommands`, after this) follows it. An action of 0 holds the target still,
+    so a policy that wiggles has to keep changing its action, which the task's action-rate penalty prices.
+
+    A world just reset starts its target at its measured joint angles. The action is held over a control step, so
+    integrating it every substep moves the target action * speed * dt per step, which is what the real arm's loop
+    (P4) does once per step, starting from the encoders' angles.
     """
 
     def __init__(
         self,
-        name: str = "targets",
+        name: str = "velocity",
         *,
-        output_key: str,
+        key: str,
+        joints: Sequence[str],
+        speed: Sequence[float],
         low: Sequence[float],
         high: Sequence[float],
-        alpha: float,
-        input_key: str = "actions",
+        nworld: int = 1,
         xpu_device: str = "cuda:0",
+        simulation_timestep: float | None = None,
     ):
-        if not 0.0 < alpha <= 1.0:
-            raise ValueError(f"alpha must be in (0, 1], not {alpha}")
-        self._name, self._input_key, self._output_key = name, input_key, output_key
+        """speed: each joint's cap (`actuator.session_caps`), rad/s. low, high: the target's bounds, rad."""
+        if simulation_timestep is None:
+            raise ValueError("VelocityTargets needs the simulation timestep (the builder injects it)")
+        self._name, self._key, self._joints = name, key, list(joints)
         dev = torch.device(xpu_device)
-        low_t = torch.as_tensor(np.asarray(low, np.float32), device=dev)
-        high_t = torch.as_tensor(np.asarray(high, np.float32), device=dev)
-        self._low, self._high = low_t, high_t
-        self._scale, self._offset = (high_t - low_t) / 2, (high_t + low_t) / 2
-        self._alpha = float(alpha)
-        self._state: torch.Tensor | None = None
-        self._fresh: torch.Tensor | None = None
+
+        def per_joint(x) -> torch.Tensor:
+            return torch.as_tensor(np.asarray(x, np.float32), device=dev)
+
+        self._speed, self._low, self._high = per_joint(speed), per_joint(low), per_joint(high)
+        self._dt = float(simulation_timestep)
+        self._target = torch.zeros(nworld, len(self._joints), device=dev)
+        self._fresh = torch.ones(nworld, dtype=torch.bool, device=dev)
+        self._qpos_ids: torch.Tensor | None = None
 
     @property
     def name(self) -> str:
         return self._name
 
-    def consumed_commands_spec(self) -> Mapping[str, specs.Array]:
-        return {self._input_key: specs.Array(shape=(), dtype=float)}  # a key-only placeholder, as reaf's own
-
-    def produced_commands_keys(self) -> set[str]:
-        return {self._output_key}
-
-    def process_commands(self, consumed_commands: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
-        action = consumed_commands[self._input_key]
-        raw = (action * self._scale.to(action.dtype) + self._offset.to(action.dtype)).clip(
-            min=self._low.to(action.dtype), max=self._high.to(action.dtype)
-        )
-        if self._state is None or self._state.shape != raw.shape:
-            self._state = raw.clone()
-            self._fresh = torch.zeros(raw.shape[0], dtype=torch.bool, device=raw.device)
-        else:
-            filtered = self._state + self._alpha * (raw - self._state)
-            self._state = torch.where(self._fresh[:, None], raw, filtered)
-            self._fresh[:] = False
-        return {self._output_key: self._state.clone()}
+    def initialize(self, simulator) -> None:
+        ids = [int(simulator.mj_model.joint(j).qposadr[0]) for j in self._joints]
+        self._qpos_ids = torch.tensor(ids, device=self._target.device)
 
     def reset(self, env_mask: torch.Tensor | None = None) -> None:
-        if self._fresh is None:
-            return
-        if env_mask is None:
-            self._fresh[:] = True
-        else:
-            self._fresh |= env_mask.to(device=self._fresh.device, dtype=torch.bool)
+        mask = torch.ones_like(self._fresh) if env_mask is None else env_mask.to(torch.bool)
+        self._fresh |= mask
+
+    def produced_substep_commands_keys(self) -> set[str]:
+        return {self._key}
+
+    def consumed_substep_commands_spec(self) -> Mapping[str, specs.Array]:
+        return {self._key: specs.Array(shape=(), dtype=float)}  # a key-only placeholder, as reaf's own processors use
+
+    def process_substep_commands(self, simulator, substep_commands: MutableMapping[str, torch.Tensor]) -> None:
+        action = substep_commands[self._key].to(self._target.dtype).clamp(-1.0, 1.0)
+        q = simulator.data.qpos[:, self._qpos_ids].to(self._target.dtype)
+        self._target = torch.where(self._fresh[:, None], q, self._target)
+        self._fresh[:] = False
+        self._target = torch.minimum(torch.maximum(self._target + action * self._speed * self._dt, self._low),
+                                     self._high)
+        substep_commands[self._key] = self._target.clone()

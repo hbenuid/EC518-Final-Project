@@ -85,11 +85,12 @@ Today, Dec 8, for the presentation:
       - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
       - Film the DR policy for the presentation's fallback (`simgap.sim.video`).
       Dec 8, in progress: the env is `ArmReachPoseDash` (`docs/sim.md`), with the dashboard's limits, its preset as a
-      start, holdable and clear targets held 10–14 s, and three changes against wiggle: a 0.1 s low-pass on the
-      targets (P4 runs the same one), an action-rate penalty 50× the old one, and a cost on joint speed near the
+      start, and holdable, clear targets held 10–14 s. Against wiggle, a first try (a low-pass on the targets and
+      two penalties) still chattered at 9–11 °/s, 3 cm from the target. So the action is now each joint's speed,
+      0 holding still, and P4's loop moves its target the same way, with a 10× stronger cost on moving near the
       target. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
       median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
-      misses by 60 cm. So all six SCC runs (3 DR, 3 nominal) train from scratch.
+      misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
@@ -99,6 +100,8 @@ Today, Dec 8, for the presentation:
         preview: the table, self-contact, the torque (`simgap.record.safety`).
       - On the arm, it stops (0xF7 to every board) if any joint gets more than 10° from the preview, on top of the live
         guard (`simgap.record.guard`).
+      - The policy's action is each joint's speed: each step the target moves by action × the dashboard's speed ×
+        20 ms, clipped to `tasks.dash_bounds`, as `components.VelocityTargets` does in sim.
       - Targets stay inside the dashboard's Min / Max, at its speed and ramp. It has a `--dry-run`, and stops every
         motor on Ctrl+C, STOP or any exception.
       - It logs in `docs/data.md`'s format, plus the policy's observations and actions, and every joint's zero, so each
