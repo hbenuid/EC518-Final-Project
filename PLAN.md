@@ -84,6 +84,12 @@ Today, Dec 8, for the presentation:
         (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
       - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
       - Film the DR policy for the presentation's fallback (`simgap.sim.video`).
+      Dec 8, in progress: the env is `ArmReachPoseDash` (`docs/sim.md`), with the dashboard's limits, its preset as a
+      start, holdable and clear targets held 10–14 s, and three changes against wiggle: a 0.1 s low-pass on the
+      targets (P4 runs the same one), an action-rate penalty 50× the old one, and a cost on joint speed near the
+      target. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
+      median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
+      misses by 60 cm. So all six SCC runs (3 DR, 3 nominal) train from scratch.
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*

@@ -22,9 +22,9 @@ from reaf.simulation import torch as reaf_torch
 from reaf.simulation.torch import DomainRandomizationResetter, action_history, model_randomization, noise
 from reaf.simulation.torch import flat_scene as config
 
-from simgap.sim import actuator, scene
+from simgap.sim import actuator, clearance, scene
 from simgap.sim import constants as C
-from simgap.sim.components import RampCommands, ReachResetter, ReferenceDevice
+from simgap.sim.components import FilteredTargets, RampCommands, ReachResetter, ReferenceDevice
 
 P = C.ATTACHMENT_PREFIX
 
@@ -109,11 +109,11 @@ def add_target_axes(body: mujoco.MjsBody) -> None:
     )
 
 
-def _arm_state(variant: str, joints) -> config.Component:
-    """Joint angles and velocities; it also carries the arm's spec into the scene."""
+def _arm_state(variant: str, joints, ranges: tuple[tuple[str, float, float], ...] = ()) -> config.Component:
+    """Joint angles and velocities; it also carries the arm's spec into the scene (with `ranges`, see `scene.arm`)."""
     return config.Component(
         reaf_torch.ArticulatedDevice, joint_names=[P + j for j in joints], measurements=["joint_pos", "joint_vel"],
-    ).attach(functools.partial(scene.arm, variant), prefix=P)
+    ).attach(functools.partial(scene.arm, variant, ranges=ranges), prefix=P)
 
 
 def _device_processors(joints, dr: bool) -> dict[str, config.Component]:
@@ -460,6 +460,97 @@ POSE_REWARD = "symmetric"
 # 19 % take over 4 s (the wrist's rolls span 332 deg), so ArmReach3's 2-4 s left many targets out of reach. [DESIGN]
 POSE_RESAMPLE = (4.0, 7.0)
 
+# ArmReachPoseDash: the pose reach under the real arm's rules (PLAN.md D10, P2), the policy that runs on the arm.
+# - Every joint inside the dashboard's saved Min / Max, as well as the URDF's range. The real arm's preset lies past
+#   the URDF's placeholder range on two joints (the shoulder at URDF -134.4 against -120, wrist_roll at 178.9 against
+#   +-166), so those take the dashboard's range in place of the URDF's, in the sim's model too. [DESIGN]
+DASH_WIDEN = ("shoulder_pitch", "wrist_roll")
+# - wrist_roll's targets within this of its preset: the every-joint set's +-70, since at +100 the gripper came within
+#   9 mm of the forearm (simgap.record.trajectories). [DESIGN]
+WRIST_ROLL_SPAN = math.radians(70.0)
+# - Targets are holdable and clear: 5 cm off the table, 1 cm between parts (simgap.sim.clearance). Building one takes
+#   about 25 ms (Dec 8), so the bank is half ArmReachPose's.
+DASH_BANK_SIZE = 2048
+# - At the dashboard's speeds (15 deg/s on the driven joints, 30 on the wrist) a move between bank poses takes a
+#   median 6.6 s, 9.4 s at the 90th percentile and 12 s at most (Dec 8, from the trapezoid at `session_caps`), and from
+#   the preset about the same. So a target stays 10-14 s, and an episode holds two or three. [DESIGN]
+DASH_RESAMPLE = (10.0, 14.0)
+DASH_EPISODE_SECONDS = 30.0
+# - This share of episodes starts at the dashboard's preset, where the real arm parks; the rest at bank poses. [DESIGN]
+DASH_START_SHARE = 0.5
+# - Against wiggle. ArmReachPose-DR's policy (pose3_sym_dr_s0), on the arm model and caps it was trained on (robotic-arm
+#   8092565, 60 deg/s), settles its tip 15 mm from the target (median) yet still moves its joints at 14 deg/s over the
+#   2 s before each reading (`simgap.sim.evaluate`, Dec 8): it chatters in place.
+#   1. The targets pass a low-pass of time constant TARGET_TAU (`components.FilteredTargets`), here and on the arm.
+#   2. Changing the action costs DASH_ACTION_RATE per unit^2 (ArmReachPose: -0.01).
+#   3. Joint speed costs STILL_WEIGHT per (rad/s)^2, weighted by how close the tip is to its target (the middle
+#      position and orientation kernels: 3 cm, 17 deg). [DESIGN]
+TARGET_TAU = 0.1  # s
+DASH_ACTION_RATE = -0.5
+STILL_WEIGHT = -2.0
+
+
+def dash_ranges() -> tuple[tuple[str, float, float], ...]:
+    """The sim's own range for each DASH_WIDEN joint: the dashboard's whole Min / Max, in URDF radians."""
+    low, high = actuator.dashboard_range(DASH_WIDEN)
+    return tuple((j, float(a), float(b)) for j, a, b in zip(DASH_WIDEN, low, high, strict=True))
+
+
+def dash_bounds() -> tuple[np.ndarray, np.ndarray]:
+    """Where ArmReachPoseDash's targets and actions may put each of POSE_JOINTS: inside the dashboard's Min / Max and
+    the URDF's range (the dashboard's alone for DASH_WIDEN), base_yaw within BASE_YAW_SPAN, wrist_roll within
+    WRIST_ROLL_SPAN of its preset, JOINT_MARGIN clear of every edge."""
+    joints = list(POSE_JOINTS)
+    m = scene.arm(POSE_VARIANT).compile()
+    low, high = actuator.dashboard_range(joints)
+    for i, j in enumerate(joints):
+        if j not in DASH_WIDEN:
+            low[i], high[i] = max(low[i], m.joint(j).range[0]), min(high[i], m.joint(j).range[1])
+    i = joints.index("base_yaw")
+    low[i], high[i] = max(low[i], -BASE_YAW_SPAN), min(high[i], BASE_YAW_SPAN)
+    i = joints.index("wrist_roll")
+    (roll,) = actuator.preset(("wrist_roll",))
+    low[i], high[i] = max(low[i], roll - WRIST_ROLL_SPAN), min(high[i], roll + WRIST_ROLL_SPAN)
+    return low + JOINT_MARGIN, high - JOINT_MARGIN
+
+
+@functools.cache
+def pose_dash_bank(size: int = DASH_BANK_SIZE, seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`size` random poses of POSE_JOINTS inside `dash_bounds`, holdable and clear (`clearance.Reading.problem`), with
+    the tip's position and orientation in each, as `pose_bank`."""
+    m = scene.arm(POSE_VARIANT).compile()
+    d = mujoco.MjData(m)
+    low, high = dash_bounds()
+    clear = clearance.Clearance(moving=POSE_JOINTS, slack_deg=0.0)
+    rng = np.random.default_rng(seed)
+    poses, tips, quats = [], [], []
+    for _ in range(50 * size):
+        q = rng.uniform(low, high)
+        if not actuator.holdable(m, q, data=d, joints=POSE_JOINTS):  # leaves d at q, forward-computed
+            continue
+        if clear.measure(dict(zip(POSE_JOINTS, q, strict=True))).problem() is not None:
+            continue
+        site = d.site(scene.TIP_SITE)
+        quat = np.empty(4)
+        mujoco.mju_mat2Quat(quat, site.xmat)
+        poses.append(q)
+        tips.append(site.xpos.copy())
+        quats.append(quat)
+        if len(poses) == size:
+            return np.array(poses), np.array(tips), np.array(quats)
+    raise RuntimeError(f"only {len(poses)} holdable, clear poses in {50 * size} draws")
+
+
+def _filtered_actions(low, high) -> dict[str, config.Component]:
+    """Policy action in [-1, 1] -> joint target in [low, high], through the TARGET_TAU low-pass."""
+    alpha = 1.0 - math.exp(-C.POLICY_DT / TARGET_TAU)
+    return {
+        "targets": config.Component(
+            FilteredTargets, output_key="arm/ctrl", low=np.asarray(low, float).tolist(),
+            high=np.asarray(high, float).tolist(), alpha=alpha,
+        )
+    }
+
 
 def _rotation(features, key: str) -> torch.Tensor:
     """A feature as rotation matrices (nworld, 3, 3): a quaternion (w, x, y, z), or a row-major xmat."""
@@ -501,6 +592,15 @@ def _pose_closeness(features, *, pos_a: str, pos_b: str, rot_a: str, rot_b: str,
     return _closeness(features, a=pos_a, b=pos_b, sigma=sigma_pos) * _angle_closeness(
         features, a=rot_a, b=rot_b, sigma=sigma_rot
     )
+
+
+def _still_near_target(features, *, qd: str, pos_a: str, pos_b: str, rot_a: str, rot_b: str, sigma_pos: float,
+                      sigma_rot: float) -> torch.Tensor:
+    """The joints' squared speed, (rad/s)^2 summed, weighted by how close the tip is to its target in position and
+    orientation together: moving on the target costs, moving toward it barely does."""
+    near = _pose_closeness(features, pos_a=pos_a, pos_b=pos_b, rot_a=rot_a, rot_b=rot_b, sigma_pos=sigma_pos,
+                           sigma_rot=sigma_rot)
+    return (_get(features, qd) ** 2).sum(-1) * near
 
 
 def _pose_rewards(design: str, *, target: str, tip: str, target_rot: str, tip_rot: str) -> dict[str, config.Reward]:
@@ -570,12 +670,42 @@ def pose_env(
     rotation still to go, the last action. Action: absolute joint targets within `_joint_bounds`. Reward: the
     position and orientation terms of `reward` (one of POSE_REWARDS), minus ArmReach3's penalties.
     """
+    return _pose_env(dr, resample, reward, episode_seconds, dashboard=False)
+
+
+def pose_dash_env(
+    dr: bool = False, resample: tuple[float, float] = DASH_RESAMPLE, reward: str = POSE_REWARD,
+    episode_seconds: float = DASH_EPISODE_SECONDS, bank_size: int = DASH_BANK_SIZE,
+    start_share: float = DASH_START_SHARE,
+) -> config.Environment:
+    """`pose_env` under the real arm's rules (PLAN.md P2), for the policy that runs on the arm.
+
+    The same observation and action as `pose_env` (its Nov 18 policies predate the URDF's Dec 5-6 changes, so they
+    cannot resume here: docs/sim.md). What changes (the DASH_ constants):
+    targets and actions within `dash_bounds`, DASH_WIDEN joints on the dashboard's range in the sim's model too,
+    targets also clear of the table and the arm (`pose_dash_bank`), longer holds and episodes, start_share of
+    episodes from the dashboard's preset, the targets through a TARGET_TAU low-pass, and the wiggle penalties.
+    """
+    return _pose_env(dr, resample, reward, episode_seconds, dashboard=True, bank_size=bank_size,
+                     start_share=start_share)
+
+
+def _pose_env(
+    dr: bool, resample: tuple[float, float], reward: str, episode_seconds: float, *, dashboard: bool,
+    bank_size: int = DASH_BANK_SIZE, start_share: float = 0.0,
+) -> config.Environment:
     joints = POSE_JOINTS
     n = len(joints)
-    poses, tips, quats = pose_bank()
-    low, high = _joint_bounds(POSE_VARIANT, joints)
+    if dashboard:
+        poses, tips, quats = pose_dash_bank(bank_size)
+        low, high = dash_bounds()
+        ranges, starts = dash_ranges(), [actuator.preset(joints).tolist()]
+    else:
+        poses, tips, quats = pose_bank()
+        low, high = _joint_bounds(POSE_VARIANT, joints)
+        ranges, starts = (), None
     devices = {
-        "arm_state": _arm_state(POSE_VARIANT, joints),
+        "arm_state": _arm_state(POSE_VARIANT, joints, ranges),
         "arm": config.Component(reaf_torch.ActuatorDevice, targets=[P + j for j in joints]),
         "tip": config.Component(reaf_torch.SiteDevice, site_name=P + scene.TIP_SITE),
         "target": config.Component(reaf_torch.MocapDevice, body_name="target"),
@@ -602,8 +732,13 @@ def pose_env(
         **_pose_rewards(reward, target=target, tip=tip, target_rot=target_rot, tip_rot=tip_rot),
         "hold_margin": config.Reward(_over_hold_margin, caps=caps, weight=-5.0),
         "below_table": config.Reward(_below_table, weight=-50.0),
-        "action_rate": config.Reward(_action_rate, weight=-0.01),
+        "action_rate": config.Reward(_action_rate, weight=DASH_ACTION_RATE if dashboard else -0.01),
     }
+    if dashboard:
+        rewards["still"] = config.Reward(
+            _still_near_target, qd=qd, pos_a=target, pos_b=tip, rot_a=target_rot, rot_b=tip_rot,
+            sigma_pos=REACH_SIGMA[1], sigma_rot=ORIENT_SIGMA[1], weight=STILL_WEIGHT,
+        )
     metrics = {
         "distance": config.Metric(_distance, a=target, b=tip, reduce="last"),
         "angle_deg": config.Metric(_angle_deg, a=target_rot, b=tip_rot, reduce="last"),
@@ -612,7 +747,7 @@ def pose_env(
     resetters = {
         "reach": config.Component(
             ReachResetter, joints=[P + j for j in joints], actuators=[P + j for j in joints], poses=poses.tolist(),
-            tips=tips.tolist(), quats=quats.tolist(), resample=resample,
+            tips=tips.tolist(), quats=quats.tolist(), resample=resample, starts=starts, start_share=start_share,
         ),
         **(_randomization(joints) if dr else {}),
     }
@@ -621,7 +756,7 @@ def pose_env(
         device_layer=config.DeviceLayer(devices=devices, command_processors=_device_processors(joints, dr)),
         task_layer=config.TaskLayer(
             rewards=rewards, metrics=metrics, command_feature_producers=_action_history(n),
-            command_processors=_absolute_actions(low, high),
+            command_processors=_filtered_actions(low, high) if dashboard else _absolute_actions(low, high),
         ),
         observation_adapter={"policy": config.ObsGroup(terms=observations, enable_noise=dr)},
         resetters=resetters,

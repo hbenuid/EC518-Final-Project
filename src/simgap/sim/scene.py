@@ -15,6 +15,7 @@ joint limits.
 """
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 import mujoco
@@ -30,12 +31,15 @@ TARGET = "target"  # the reach target's mocap body and geom in `world(target=Tru
 JAW_MIMIC = "jaw_mimic"  # the "all" variant's equality: jaw_b = -jaw_a
 
 
-def arm(variant: str = C.DEFAULT_VARIANT) -> mujoco.MjSpec:
+def arm(variant: str = C.DEFAULT_VARIANT, ranges: Sequence[tuple[str, float, float]] = ()) -> mujoco.MjSpec:
     """The arm with position motors on the joints `constants.MOTORS[variant]` names, collisions off, and a `tip` site.
 
     variant: "truncated" keeps base, shoulder, upper arm and elbow, plus a tip plate where the forearm attaches.
     "full" keeps every link and deletes the wrist and jaw joints, which welds those links to the elbow. "all" keeps
     every link and joint and drives them all: the wrist's three, and jaw_a, which jaw_b mimics.
+    ranges: (joint, low, high) in radians, in place of the URDF's range for those joints, their motors' with them.
+    The pose reach under the dashboard's rules uses it where the real arm goes past the URDF's placeholder ranges
+    (`tasks.DASH_WIDEN`).
     """
     if variant not in C.VARIANTS:
         raise ValueError(f"variant must be one of {C.VARIANTS}, not {variant!r}")
@@ -62,6 +66,8 @@ def arm(variant: str = C.DEFAULT_VARIANT) -> mujoco.MjSpec:
         _weld_past_elbow(spec)
     else:
         _add_tip(spec)
+    for name, low, high in ranges:
+        spec.joint(name).range = [low, high]
     _drive(spec, C.MOTORS[variant])
     # Self-contact between neighbouring link meshes made base_yaw drift in the setup spike (docs/sim.md). A real run's
     # poses are checked against the meshes instead (simgap.sim.clearance).

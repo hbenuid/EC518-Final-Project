@@ -17,6 +17,7 @@ from collections.abc import Mapping, MutableMapping, Sequence
 import numpy as np
 import torch
 from dm_env import specs
+from reaf.core import commands_processor
 from reaf.simulation import torch as reaf_torch
 
 
@@ -272,9 +273,15 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         quats: Sequence[Sequence[float]] | None = None,
         target: str = "target",
         resample: Sequence[float] = (2.0, 4.0),
+        starts: Sequence[Sequence[float]] | None = None,
+        start_share: float = 0.0,
     ):
+        """starts, start_share: that share of episodes starts in one of `starts` (e.g. the real arm's preset) instead of
+        a bank pose."""
         self._joints, self._actuators = list(joints), list(actuators)
         self._poses_np, self._tips_np = np.asarray(poses, np.float32), np.asarray(tips, np.float32)
+        self._starts_np = None if starts is None else np.asarray(starts, np.float32)
+        self._start_share = float(start_share)
         self._quats_np = None if quats is None else np.asarray(quats, np.float32)
         if self._quats_np is not None and self._quats_np.shape != (len(self._tips_np), 4):
             raise ValueError(f"quats must be one (w, x, y, z) per tip, not {self._quats_np.shape}")
@@ -286,6 +293,7 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         self._poses = torch.as_tensor(self._poses_np, device=dev)
         self._tips = torch.as_tensor(self._tips_np, device=dev)
         self._quats = None if self._quats_np is None else torch.as_tensor(self._quats_np, device=dev)
+        self._starts = None if self._starts_np is None else torch.as_tensor(self._starts_np, device=dev)
         self._qpos = torch.tensor([int(model.joint(j).qposadr[0]) for j in self._joints], device=dev)
         self._dof = torch.tensor([int(model.joint(j).dofadr[0]) for j in self._joints], device=dev)
         self._ctrl = torch.tensor([model.actuator(a).id for a in self._actuators], device=dev)
@@ -309,6 +317,9 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         sim = self._env.device_layer.sim
         n = self._env.nworld
         q = self._poses[torch.randint(len(self._poses), (n,), device=self._poses.device)]
+        if self._starts is not None and self._start_share > 0.0:
+            start = self._starts[torch.randint(len(self._starts), (n,), device=self._starts.device)]
+            q = torch.where((torch.rand(n, device=q.device) < self._start_share)[:, None], start, q)
         m = env_mask[:, None]
         sim.data.qpos[:, self._qpos] = torch.where(m, q, sim.data.qpos[:, self._qpos])
         sim.data.qvel[:, self._dof] = torch.where(m, 0.0, sim.data.qvel[:, self._dof])
@@ -326,3 +337,68 @@ class ReachResetter(reaf_torch.EnvironmentReset):
         self._move_target(due)
         self._since = torch.where(due, 0.0, self._since)
         self._next = torch.where(due, self._draw_times(n, self._since.device), self._next)
+
+
+class FilteredTargets(commands_processor.CommandsProcessor):
+    """Policy action in [-1, 1] -> joint target in [low, high], through a first-order low-pass (PLAN.md P2).
+
+    target_t = target_{t-1} + alpha * (raw_t - target_{t-1}), with raw_t the action mapped onto [low, high] as
+    `tasks._absolute_actions` maps it. A world just reset takes its first raw target as is. alpha = 1 - exp(-dt / tau)
+    for a time constant tau at control step dt (`tasks.TARGET_TAU`). The real arm's policy loop runs the same filter at
+    the same rate (P4), so the policy meets the same targets there.
+    """
+
+    def __init__(
+        self,
+        name: str = "targets",
+        *,
+        output_key: str,
+        low: Sequence[float],
+        high: Sequence[float],
+        alpha: float,
+        input_key: str = "actions",
+        xpu_device: str = "cuda:0",
+    ):
+        if not 0.0 < alpha <= 1.0:
+            raise ValueError(f"alpha must be in (0, 1], not {alpha}")
+        self._name, self._input_key, self._output_key = name, input_key, output_key
+        dev = torch.device(xpu_device)
+        low_t = torch.as_tensor(np.asarray(low, np.float32), device=dev)
+        high_t = torch.as_tensor(np.asarray(high, np.float32), device=dev)
+        self._low, self._high = low_t, high_t
+        self._scale, self._offset = (high_t - low_t) / 2, (high_t + low_t) / 2
+        self._alpha = float(alpha)
+        self._state: torch.Tensor | None = None
+        self._fresh: torch.Tensor | None = None
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def consumed_commands_spec(self) -> Mapping[str, specs.Array]:
+        return {self._input_key: specs.Array(shape=(), dtype=float)}  # a key-only placeholder, as reaf's own
+
+    def produced_commands_keys(self) -> set[str]:
+        return {self._output_key}
+
+    def process_commands(self, consumed_commands: Mapping[str, torch.Tensor]) -> Mapping[str, torch.Tensor]:
+        action = consumed_commands[self._input_key]
+        raw = (action * self._scale.to(action.dtype) + self._offset.to(action.dtype)).clip(
+            min=self._low.to(action.dtype), max=self._high.to(action.dtype)
+        )
+        if self._state is None or self._state.shape != raw.shape:
+            self._state = raw.clone()
+            self._fresh = torch.zeros(raw.shape[0], dtype=torch.bool, device=raw.device)
+        else:
+            filtered = self._state + self._alpha * (raw - self._state)
+            self._state = torch.where(self._fresh[:, None], raw, filtered)
+            self._fresh[:] = False
+        return {self._output_key: self._state.clone()}
+
+    def reset(self, env_mask: torch.Tensor | None = None) -> None:
+        if self._fresh is None:
+            return
+        if env_mask is None:
+            self._fresh[:] = True
+        else:
+            self._fresh |= env_mask.to(device=self._fresh.device, dtype=torch.bool)
