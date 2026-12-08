@@ -21,6 +21,12 @@ data/                                   git-ignored; the shared copy lives where
                                         once before the first command and once after the last, the held ones too
       mocap.npz                         t_ns (arrival time), body, pos[3], quat[4] (x y z w),
                                         motive_timestamp, payload (the raw JSON message)
+      policy.npz                        E2 only, one row per policy step: t_ns, the angles observed (q_urdf),
+                                        their velocity, the observation (36), the raw action, the joint targets
+                                        (goal_urdf) and the arm degrees sent, the target active, the preview row the
+                                        arm was closest to and how far off it each joint was (stray_deg)
+      preview.npz                       E2 only: the sim's run the trial was checked against (t_s, q_urdf, segment,
+                                        action, goal_urdf, tip), from where the arm stood
     runs/<YYYY-MM-DDTHH-MM-SS>/         one run of the recorder: everything it did, in order
       route.json                        each step (a move into position or a trial), its start and end t_ns, done
       moves.npz                         the moves into position: cmd_* and enc_* columns as in a trial's files
@@ -30,8 +36,10 @@ data/                                   git-ignored; the shared copy lives where
 
 Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
 `e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`) and `e1_every_<motion>_<rep>` for the
-every-joint set, the wrist included (`e1_every_wander-s3_r2`). A dry
-run (simulated boards) records into `<session>_dry`.
+every-joint set, the wrist included (`e1_every_wander-s3_r2`). A policy run on the pose reach (E2) is one trial,
+`e2_pose_<method>_<split>_<rep>` (`e2_pose_dr_test_r2`), its targets in meta.json with each one's start and end; a
+run that was stopped keeps what it recorded as `<trial>_stopped`. E2's meta.json holds every joint's zero, the held
+ones' too. A dry run (simulated boards) records into `<session>_dry`.
 
 **A recording replays in sim from its files alone** (the user's requirement, Dec 7): every command carries its time,
 target, speed and ramp, every joint's angle is read at each trial's start and end, and `session.json` holds the

@@ -107,6 +107,18 @@ Today, Dec 8, for the presentation:
       - It logs in `docs/data.md`'s format, plus the policy's observations and actions, and every joint's zero, so each
         run can feed a delta model and replay in sim.
       - It is tried first on the simulated boards, end to end.
+
+      Dec 8, built (`simgap.record.policy`, and its window `simgap.record.policy_app`, which shows the encoders',
+      OptiTrack's and the sim preview's arms together); not yet run on the arm. A test pins its observation to the
+      env's (1e-5), its targets to `VelocityTargets`, and its preview sim to the env (0.5° over 2 s). The real arm may
+      lag the preview, so the 10° stop compares each pose with the preview's from 2 s before to 0.5 s after the same
+      moment, the closest counting. The run's last target is where it started, so the policy brings the arm back
+      under the same checks. On simulated boards: 49.8 steps a second (period median 19.6 ms, p95 26.9), 0.3° off
+      the preview at most; checking a 26 s preview takes about 30 s on 10 processes. "Move only" (`--move base_yaw`)
+      holds every other joint, in the preview and on the arm, for the first run (one joint first, AGENTS.md). Left:
+      the loop's rate on the real bus (P5's first run), how the real boards follow targets streamed at 50 Hz (on the
+      simulated boards, an oscillating stand-in policy drifted 10° off the preview and was stopped), and the
+      retrained DR policy.
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.
