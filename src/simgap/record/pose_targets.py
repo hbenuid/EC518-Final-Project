@@ -123,6 +123,8 @@ def write(targets: list[P.Target], stats: dict, path: Path = OUT, seed: int = SE
         f"hold_s = {HOLD_S}",
     ]
     for t in targets:
+        if t.q is None:
+            raise ValueError(f"{t.name} was not made from a pose: every target here is (q)")
         deg = P.to_arm(settings, t.q)
         lines += ["", "[[target]]", f'name = "{t.name}"', f'split = "{t.split}"', f'run = "{t.run}"',
                   "q = [" + ", ".join(f"{v:.6f}" for v in t.q) + "]",

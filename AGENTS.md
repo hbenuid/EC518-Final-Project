@@ -38,7 +38,7 @@ loading.
 - Commit subject: `<area>: what changed`. Areas: `sim`, `robot`, `mocap`, `record`, `methods`, `analysis`,
   `report`, `docs`, `tooling`, `deps`. The body says why, plus any measured number the change produced or changed
   (polling rate, gap RMS, fitted offsets).
-- Before a PR: `uv run ruff check` clean, `uv run pytest` green.
+- Before a PR: `uv run ruff check` and `uv run ty check` clean, `uv run pytest` green.
 
 ## The robotic-arm submodule
 
@@ -80,6 +80,11 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
 - Bump Playground only on purpose. Our env registration uses its private `_src` registry, and a patch release can
   break it.
 - Lint with `uv run ruff check`. Config is in `pyproject.toml`: lint only, no formatter. Every `zip()` takes `strict=`.
+- Type-check with `uv run ty check` (Astral's checker, a locked dev dependency beside ruff, as in robotic-arm). Config
+  is in `pyproject.toml` `[tool.ty]`: every rule at its default level, a warning failing the check like an error, the
+  submodule left to its own repo, and MuJoCo typed as Any (it ships no type information). It is clean; keep it clean.
+  Type hints stay optional: ty infers the rest. A finding is fixed in the code. A wrong one (a library typed looser
+  than it runs) gets `# ty: ignore[<rule>]` with its reason on the line; ty reports one that is no longer needed.
 - Test with `uv run pytest`. Tests never touch hardware, the network or a GPU. Hardware code is tested against a fake
   bus.
 

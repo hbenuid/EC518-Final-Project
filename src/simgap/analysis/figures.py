@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import matplotlib
 
@@ -29,6 +30,9 @@ from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
 from simgap.sim import actuator, scene, tasks
+
+if TYPE_CHECKING:
+    from mpl_toolkits.mplot3d import Axes3D, axis3d
 
 # The dataviz reference palette (light mode) and its chart chrome.
 SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
@@ -337,15 +341,15 @@ def targets_3d(runs: Path, out: Path, settled: Settled) -> None:
            ha="left")
     f.text(0.06, 0.875, "Tip positions of random poses the arm can hold, coloured by height", fontsize=12.5,
            color=INK2, ha="left")
-    ax = f.add_axes([-0.06, -0.06, 1.12, 0.98], projection="3d")
+    ax = cast("Axes3D", f.add_axes((-0.06, -0.06, 1.12, 0.98), projection="3d"))
     ax.set_facecolor(SURFACE)
     cmap = LinearSegmentedColormap.from_list("blue", ["#b7d3f6", BLUE, "#0d366b"])  # the sequential blue ramp
     ax.scatter(tips[:, 0], tips[:, 1], tips[:, 2], c=tips[:, 2], cmap=cmap, s=6, alpha=0.8, lw=0)
     ax.scatter([0], [0], [0], color=INK, s=70, marker="s")
     ax.text(0.06, 0.0, 0.0, "  arm base", fontsize=11.5, color=INK, ha="left", va="center")
-    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+    for axis in cast("list[axis3d.Axis]", [ax.xaxis, ax.yaxis, ax.zaxis]):   # the 3-D axes, typed as Axes' own
         axis.set_pane_color((0.99, 0.99, 0.985, 1.0))
-        axis._axinfo["grid"]["color"] = GRID
+        axis._axinfo["grid"]["color"] = GRID   # ty: ignore[invalid-assignment]  # private, typed loosely: no public setter for a 3-D grid
     ax.set_xticklabels([])
     ax.set_yticklabels([])
     ax.set_zlabel("height (m)", color=INK2, labelpad=8)

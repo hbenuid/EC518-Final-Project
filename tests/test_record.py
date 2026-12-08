@@ -55,6 +55,7 @@ def test_session_is_the_dashboards_limits_speed_and_ramp():
         for joint in DRIVEN:
             s = robot.session(joint, arm)
             saved = arm.joints[joint].settings
+            assert saved is not None
             j = arm.joints[joint]
             rpm = j.dps_to_rpm(s.speed_dps)
             assert rpm == pytest.approx(round(rpm)) and j.check_move(s.box[0], s.speed_dps)[1] == round(rpm)
@@ -344,6 +345,7 @@ def test_stop_mid_trial_raises_and_sends_the_emergency_stop():
         s = robot.session("base_yaw", arm)
         threading.Timer(0.3, stop.set).start()
         recorder.run(arm, s, traj, poll_hz=100.0, stop=stop)
+    assert fake is not None
     for joint_id in fake.boards:
         assert any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(joint_id)), joint_id
 
@@ -353,15 +355,18 @@ def test_an_error_mid_trial_sends_the_emergency_stop():
         fake = arm.fake
         arm.move_joints({"base_yaw": 5.0}, speed_dps=20.0, acc=156)
         raise RuntimeError("boom")
+    assert fake is not None
     for joint_id in fake.boards:
         assert any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(joint_id)), joint_id
 
 
 def test_frames_to_one_board_stay_a_millisecond_apart():
     with robot.connect(dry_run=True) as arm:
+        fake = arm.fake
+        assert fake is not None
         for _ in range(20):
             arm.read_positions(["base_yaw"], timeout=0.05)
-        times = [f.timestamp for f in arm.fake.received if f.can_id == arm.joints["base_yaw"].config.can_id]
+        times = [f.timestamp for f in fake.received if f.can_id == arm.joints["base_yaw"].config.can_id]
     assert np.diff(times).min() >= robot.TX_GAP_S * 0.9
 
 
@@ -449,7 +454,7 @@ def test_trial_video_keeps_real_time_and_takes_its_name_when_saved(tmp_path):
         time.sleep(0.1)   # slower than FPS: the frames in between are repeats
     path = video.close(tmp_path / "videos" / "e1_x_r1.mp4")
     assert path.name == "e1_x_r1.mp4" and path.exists() and not partial.exists()
-    assert abs(imageio.get_reader(path).count_frames() - FPS) <= 4
+    assert abs(imageio.get_reader(path).count_frames() - FPS) <= 4   # ty: ignore[missing-attribute]  # the ffmpeg reader's own
 
 
 def test_the_video_leaves_the_view_uncovered_and_the_run_clock_reads_hundredths():
@@ -560,7 +565,8 @@ def test_every_joint_kinds_and_splits():
     wander = e1.trials_for("every-wander", None, sessions, cfg)
     assert {t.trajectory.kind for t in hops} == {"hops"} and {t.trajectory.kind for t in wander} == {"wander"}
     assert sorted(t.name for t in both) == sorted(t.name for t in hops + wander)
-    assert all(t.name.startswith("e1_every_") and len(t.trajectory.joints) == 6 for t in both)
+    assert all(t.name.startswith("e1_every_") and isinstance(t.trajectory, T.Motion)
+               and len(t.trajectory.joints) == 6 for t in both)
     assert {t.trajectory.split for t in both if t.trajectory.params["seed"] in cfg["every"]["test_seeds"]} == {"test"}
 
 
@@ -575,8 +581,9 @@ def test_a_board_that_goes_silent_mid_trial_stops_the_run():
 
     traj = T.Trajectory("long", "step", "train", "base_yaw", 0.0, np.array([0.1]), np.array([5.0]), 30.0)
     with pytest.raises(recorder.BoardSilent, match="base_yaw"), robot.connect(dry_run=True) as arm:
-        fake = arm.fake
-        board = fake.boards[arm.joints["base_yaw"].config.can_id]
+        fake, base = arm.fake, arm.joints["base_yaw"].config.can_id
+        assert fake is not None and base is not None
+        board = fake.boards[base]
         threading.Timer(0.3, lambda: setattr(board, "respond", False)).start()
         start = time.monotonic()
         try:
@@ -584,7 +591,8 @@ def test_a_board_that_goes_silent_mid_trial_stops_the_run():
         finally:
             caught = time.monotonic() - start
     assert caught < 0.3 + recorder.SILENT_S + 0.3   # silent from 0.3 s: caught SILENT_S later, not 30 s later
-    others = [i for i in fake.boards if i != arm.joints["base_yaw"].config.can_id]
+    assert fake is not None
+    others = [i for i in fake.boards if i != base]
     assert all(any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(i)) for i in others)
 
 

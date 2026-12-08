@@ -87,6 +87,10 @@ class PolicyPlan:
 
 
 class RecordingApp(A.App):
+    # The policy's checked preview, or a rest or sync plan. App's methods read only the latter: those that would meet a
+    # PolicyPlan are overridden here, and pass an A.Plan on to App's.
+    plan: PolicyPlan | A.Plan | None   # ty: ignore[incompatible-attribute-override]
+
     def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None):
         self.open_checkpoint = checkpoint if checkpoint is not None else newest_checkpoint()
         default = REPO / "configs" / "pose_targets.toml"
@@ -359,6 +363,8 @@ class RecordingApp(A.App):
             self.show_sim(None)
             A.App.show_preview(self, dt)
             return
+        if plan is None:
+            return
         if self.playing:
             self.clock = min(plan.total, self.clock + dt * float(self.speed.get().rstrip("x")))
             if self.clock >= plan.total:
@@ -412,6 +418,8 @@ class RecordingApp(A.App):
             return
         if session:
             A.App.on_run(self)
+            return
+        if not isinstance(self.plan, PolicyPlan):   # not reached: a rest or sync plan ran above
             return
         if not self.plan.check.ok:
             messagebox.showerror("Cannot run", "The preview failed its check: nothing may move.")
@@ -609,7 +617,7 @@ class RecordingApp(A.App):
             self.model.geom_rgba[self.enc_geoms] = (0, 0, 0, 0)   # hidden: only a display; the run still uses them
         row = self.preview_row
         stray = self.stray if row is not None else None
-        self.show_sim(row, bad=stray is not None and stray.max() > 0.8 * P.TRACK_DEG)
+        self.show_sim(row, bad=bool(stray is not None and stray.max() > 0.8 * P.TRACK_DEG))
         prev = self.plan.prev if self.plan is not None else None
         sim = P.to_arm(self.settings, prev.q[row]) if prev is not None and row is not None else {}
         lines = [f"{'arm deg':15s} {'encoder':>8s} {'OptiTrack':>9s} {'sim':>8s} {'off path':>8s}"]

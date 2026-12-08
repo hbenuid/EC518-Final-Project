@@ -295,6 +295,7 @@ def test_evaluate_reads_settled_errors(tmp_path):
     path = tmp_path / "model_0.pt"
     ppo.save(str(path))
     settled = evaluate.evaluate("ArmReachPose", path, nworld=2, hold=5.0)
+    assert settled.angle is not None   # ArmReachPose has an orientation target
     assert settled.distance.shape == (4,) and settled.angle.shape == (4,)
     assert settled.speed.shape == (4,) and (settled.speed >= 0).all()
     assert np.isfinite(settled.distance).all() and (settled.angle >= 0).all() and (settled.angle <= 180).all()

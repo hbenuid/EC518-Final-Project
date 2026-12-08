@@ -84,7 +84,7 @@ def project_so3(M: np.ndarray) -> np.ndarray:
 
 def mean_pose(Ts: list[np.ndarray]) -> np.ndarray:
     out = np.eye(4)
-    out[:3, :3] = project_so3(sum(T[:3, :3] for T in Ts))
+    out[:3, :3] = project_so3(sum((T[:3, :3] for T in Ts), np.zeros((3, 3))))
     out[:3, 3] = np.mean([T[:3, 3] for T in Ts], axis=0)
     return out
 
@@ -141,7 +141,7 @@ class Sample:
 class Registration:
     A: dict[str, np.ndarray]                        # body name -> T_body<-link
     held: dict[str, float]                          # the held joints' URDF angles while registering (rad)
-    fit: dict[str, dict[str, float]] = field(default_factory=dict)   # per body: how well the moments agree
+    fit: dict[str, dict] = field(default_factory=dict)   # per body: how well the moments (or the balls) agree
     source: dict = field(default_factory=dict)
     start: dict[str, float] = field(default_factory=dict)            # every joint at the first moment (rad)
 

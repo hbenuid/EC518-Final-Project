@@ -20,7 +20,7 @@ from dm_env import specs
 from reaf.simulation import torch as reaf_torch
 
 
-def ramp_step(pos, vel, goal, speed: float, accel: float, dt: float):
+def ramp_step(pos, vel, goal, speed: float | torch.Tensor, accel: float | torch.Tensor, dt: float):
     """One step of `actuator.Ramp.step`, batched in torch: a trapezoid toward `goal`, capped at speed and accel."""
     err = goal - pos
     brake = torch.sqrt((accel * dt / 2) ** 2 + 2.0 * accel * err.abs()) - accel * dt / 2

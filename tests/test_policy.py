@@ -373,7 +373,8 @@ def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, 
     monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.2, "forearm_link", 0.05, ("a", "b")))
     policy = Toward(goal)
     prev, check = P.plan(policy, [target], preset_deg(), settings, checker, back=True, workers=False)
-    moved = [m.joint for m in check.back.steps]
+    assert check.back is not None
+    moved = [m.joint for m in P.one_joint_moves(check.back)]
     assert check.ok and {"wrist_roll", "base_yaw"} <= set(moved)
     assert moved == [j for j in P.BACK_FIRST if j in moved]   # the first order tried, BACK_FIRST, passed
     session = tmp_path / "s_dry"
@@ -404,6 +405,7 @@ def test_an_arm_off_the_preview_stops_every_motor_and_keeps_its_data(tmp_path, c
         sessions = {j: robot.session(j, arm) for j in P.JOINTS}
         P.record(arm, sessions, Toward(start), prev, P.PreviewCheck(), session, "test", settings=settings,
                  dry_run=True, say=lambda _t: None)
+    assert fake is not None
     for board in fake.boards:
         assert any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(board)), board
     stopped = session / "e2_pose_test_train_r1_stopped"
