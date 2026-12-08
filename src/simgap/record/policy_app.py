@@ -32,7 +32,6 @@ import math
 import threading
 import time
 import tkinter as tk
-from datetime import date
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -157,7 +156,7 @@ class PolicyApp(A.App):
         top2.pack(fill="x")
         ttk.Label(top2, text="session").pack(side="left")
         self.session = ttk.Entry(top2, width=40)
-        self.session.insert(0, str(REPO / "data" / f"{date.today().isoformat()}_e2"))
+        self.session.insert(0, str(recorder.todays_session("e2")))
         self.session.pack(side="left", padx=4)
         self.mocap_on = tk.BooleanVar(value=True)
         ttk.Checkbutton(top2, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)

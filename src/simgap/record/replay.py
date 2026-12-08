@@ -1,7 +1,7 @@
 """Recreate a recorded trial, or a whole run, in sim from its recorded files alone (the user's requirement, Dec 7).
 
-    uv run python -m simgap.record.replay --session data/2026-12-07_e1 --trial e1_base_yaw_steps-s0_r1
-    uv run python -m simgap.record.replay --session data/2026-12-07_e1 --run 2026-12-07T14-03-11
+    uv run python -m simgap.record.replay --session data/2026-12-07_e1_old --trial e1_base_yaw_steps-s0_r1
+    uv run python -m simgap.record.replay --session data/2026-12-07_e1_old --run 2026-12-07T14-03-11
 
 It reads nothing but the recording: session.json (each joint's gear ratio, sign and zero; the URDF map in the arm's
 saved settings; both repos' commits) and the trial's cmd.npz and enc.npz, or a run's route.json and moves.npz with

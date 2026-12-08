@@ -32,7 +32,6 @@ import queue
 import threading
 import time
 import tkinter as tk
-from datetime import date
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -122,8 +121,14 @@ def overlay(img: np.ndarray, text: str) -> np.ndarray:
     return np.asarray(im)
 
 
+OLD = "_old"   # a registration or session folder ending so is kept for the record, never used for a new run
+
+
 def newest_registration() -> Path | None:
-    found = sorted(V.RUNS.glob("*/registration.json"), key=lambda p: p.stat().st_mtime)
+    """The newest OptiTrack registration in runs/mocap that is not labelled old (OLD): those predate the arm's
+    current balls or Motive bodies (the user's call, Dec 8). None until one is made."""
+    found = sorted((p for p in V.RUNS.glob("*/registration.json") if not p.parent.name.endswith(OLD)),
+                   key=lambda p: p.stat().st_mtime)
     return found[-1] if found else None
 
 
@@ -183,7 +188,7 @@ class App:
         root.bind("<space>", lambda _e: self.toggle_play())
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.say("Dashboard settings every move keeps:\n" + e1.caps_line(self.sessions))
-        self.say(f"OptiTrack registration: {self.registration or 'none found in runs/mocap (no orange arm)'}")
+        self.say(f"OptiTrack registration: {self.registration or 'none current in runs/mocap (old ones end in _old): register before a run with OptiTrack'}")
         self.on_check()
         self.root.after(int(1000 / FPS), self.tick)
 
@@ -240,7 +245,7 @@ class App:
         self._holds()
         ttk.Label(top, text="session").pack(side="left", padx=(10, 0))
         self.session = ttk.Entry(top, width=34)
-        self.session.insert(0, str(REPO / "data" / f"{date.today().isoformat()}_e1"))
+        self.session.insert(0, str(recorder.todays_session("e1")))
         self.session.pack(side="left", padx=4)
         self.mocap_on = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
@@ -574,8 +579,10 @@ class App:
         """Before anything moves: the encoder angles against OptiTrack's (V.disagreements). False, with the reason
         said, if they disagree, or if OptiTrack shows no base within 3 s."""
         if self.registration is None:
-            say("warning: no OptiTrack registration, so the encoders were not checked against OptiTrack")
-            return True
+            say("No current OptiTrack registration in runs/mocap (the old ones end in _old): nothing moved. Re-make the "
+                "bodies in Motive and register (uv run python -m simgap.mocap.view register --natnet), or untick "
+                "OptiTrack to run without it.")
+            return False
         deadline = time.monotonic() + 3.0
         bodies: dict = {}
         while time.monotonic() < deadline:

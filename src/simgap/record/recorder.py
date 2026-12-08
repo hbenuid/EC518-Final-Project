@@ -356,6 +356,18 @@ def _git(*args: str, cwd: Path = REPO) -> str:
         return "unknown"
 
 
+def data_root() -> Path:
+    """Where sessions are recorded: the main checkout's data/, also when this code runs from a git worktree of it
+    (e.g. ../EC518-policy-loop), so every recording lands in one place (docs/data.md). This repo's data/ without git."""
+    common = _git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(common).parent / "data" if common != "unknown" else REPO / "data"
+
+
+def todays_session(tag: str) -> Path:
+    """Today's session folder for an experiment: <data_root>/YYYY-MM-DD_<tag> (docs/data.md)."""
+    return data_root() / f"{datetime.now().date().isoformat()}_{tag}"
+
+
 def new_session(path: Path, people: list[str], arm: Arm | None, dry_run: bool, notes: str = "") -> dict:
     """Write `path`/session.json, if it is not there yet: the joint map, the arm's saved settings, the configs this
     session runs under, both repos' commits, and each board's firmware (read over the bus unless dry_run)."""

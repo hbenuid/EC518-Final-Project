@@ -1,8 +1,8 @@
 """Where OptiTrack puts the arm: a live or replayed 3D view, beside the arm the encoders describe (docs/mocap.md).
 
-    uv run python -m simgap.mocap.view register --session data/2026-12-07_e1     # once, from its E1 axis sweeps
-    uv run mjpython -m simgap.mocap.view live --registration runs/mocap/2026-12-07_e1/registration.json
-    uv run mjpython -m simgap.mocap.view replay --session data/2026-12-07_e1 --trial e1_base_yaw_sweep_r1
+    uv run python -m simgap.mocap.view register --session data/2026-12-08_e1     # once, from its E1 axis sweeps
+    uv run mjpython -m simgap.mocap.view live --registration runs/mocap/2026-12-08_natnet/registration.json
+    uv run mjpython -m simgap.mocap.view replay --session data/2026-12-07_e1_old --trial e1_base_yaw_sweep_r1
 
 On macOS the window needs `mjpython` (MuJoCo's launcher); `register` does not.
 

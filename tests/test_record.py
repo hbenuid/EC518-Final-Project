@@ -668,3 +668,30 @@ def _quat(T: np.ndarray) -> list[float]:
     q = np.zeros(4)
     mujoco.mju_mat2Quat(q, T[:3, :3].flatten())
     return [q[1], q[2], q[3], q[0]]
+
+
+def test_sessions_go_to_the_main_checkouts_data_folder():
+    """Run from a git worktree or the main checkout, the windows default to the main checkout's data/, so every
+    recording lands in one place."""
+    root = recorder.data_root()
+    assert root.name == "data"
+    assert (root.parent / ".git").is_dir() or not (recorder.REPO / ".git").exists()
+    session = recorder.todays_session("e2")
+    assert session.parent == root and session.name.endswith("_e2")
+
+
+def test_the_windows_never_pick_a_registration_labelled_old(tmp_path, monkeypatch):
+    """runs/mocap/*_old predate the arm's current balls (the user's call, Dec 8): until a new one is made, none."""
+    import os
+
+    from simgap.mocap import view as V
+    from simgap.record import app
+
+    monkeypatch.setattr(V, "RUNS", tmp_path)
+    (tmp_path / "2026-12-07_natnet5_old").mkdir()
+    (tmp_path / "2026-12-07_natnet5_old" / "registration.json").write_text("{}")
+    assert app.newest_registration() is None
+    (tmp_path / "2026-12-08_natnet").mkdir()
+    (tmp_path / "2026-12-08_natnet" / "registration.json").write_text("{}")
+    os.utime(tmp_path / "2026-12-07_natnet5_old" / "registration.json", (2e9, 2e9))   # the old one, newer on disk
+    assert app.newest_registration() == tmp_path / "2026-12-08_natnet" / "registration.json"
