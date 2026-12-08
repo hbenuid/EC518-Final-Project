@@ -112,7 +112,7 @@ class MocapLogger(Recorder):
 
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, protocol=mqtt.MQTTv311)
         self.client.on_connect = self._on_connect
-        self.client.on_message = lambda _c, _u, msg: self.on_message(msg.topic, msg.payload)
+        self.client.on_message = lambda _c, _u, msg: self.on_message(msg.topic, bytes(msg.payload))
         self.connected = threading.Event()
 
     def _on_connect(self, client, _userdata, _flags, reason_code, _properties) -> None:

@@ -18,6 +18,7 @@ import imageio_ffmpeg
 import mujoco
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 
 from simgap.sim import constants as C
 from simgap.sim import evaluate, scene, tasks
@@ -122,7 +123,8 @@ def film(env_id: str, checkpoint: str | Path, *, seconds: float = 16.0, hold: fl
 def write_mp4(frames: list[np.ndarray], path: Path, fps: int = FPS) -> None:
     """H.264 in yuv420p, which Google Slides, PowerPoint and browsers all play."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    imageio.mimwrite(path, frames, fps=fps, codec="libx264", quality=9, pixelformat="yuv420p", macro_block_size=8)
+    ims: list[ArrayLike] = list(frames)   # imageio's stub takes a list of ArrayLike, and a list's type is invariant
+    imageio.mimwrite(path, ims, fps=fps, codec="libx264", quality=9, pixelformat="yuv420p", macro_block_size=8)
 
 
 def write_gif(mp4: Path, path: Path, fps: int = 25, width: int = 800) -> None:

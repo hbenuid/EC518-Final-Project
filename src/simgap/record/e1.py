@@ -158,8 +158,8 @@ def frames(checked: safety.Checked, sessions: dict[str, robot.Session]) -> Itera
             joints, targets = list(traj.joints), traj.targets_deg
         else:
             joints, targets = [traj.joint], np.asarray(traj.targets_deg).reshape(-1, 1)
-        speed = [sessions[j].speed_dps if getattr(traj, "speed_dps", None) is None
-                 else min(traj.speed_dps, sessions[j].speed_dps) for j in joints]
+        cap = getattr(traj, "speed_dps", None)   # a one-joint trajectory's own speed cap, if it has one
+        speed = [sessions[j].speed_dps if cap is None else min(cap, sessions[j].speed_dps) for j in joints]
         ramp = Ramp([pose[j] for j in joints], Caps(np.array(speed), np.array([sessions[j].accel_dps2 for j in joints])))
         goal = np.array([pose[j] for j in joints])
         n = round(traj.duration_s / FRAME_DT)
@@ -190,7 +190,7 @@ def execute(arm, sessions: dict[str, robot.Session], checked: safety.Checked, se
     for i, step in enumerate(checked.steps):
         if on_step is not None:
             on_step(i)
-        entry = {"index": i, "kind": "move" if isinstance(step, safety.Move) else "trial", "name": step.name,
+        entry: dict[str, object] = {"index": i, "kind": "move" if isinstance(step, safety.Move) else "trial", "name": step.name,
                  "pose_deg": step.pose, "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
         if isinstance(step, safety.Move):
             entry |= {"joint": step.joint, "to_deg": step.to_deg}

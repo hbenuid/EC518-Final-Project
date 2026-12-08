@@ -343,6 +343,8 @@ def check(trials: list[Trial], box: tuple[float, float]) -> None:
     ValueError naming the first that is not."""
     seen = set()
     for trial in trials:
+        if not isinstance(trial.trajectory, Trajectory):
+            raise TypeError(f"{trial.name}: check takes one joint's trajectories, not a Motion")
         lo, hi = trial.trajectory.extent()
         if lo < box[0] or hi > box[1]:
             raise ValueError(f"{trial.name} goes to {lo:.1f}..{hi:.1f} deg, outside the limits {box}")

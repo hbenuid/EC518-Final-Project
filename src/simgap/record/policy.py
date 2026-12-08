@@ -58,6 +58,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 import mujoco
 import numpy as np
@@ -65,6 +66,9 @@ import numpy as np
 from simgap.record import recorder, safety
 from simgap.sim import actuator, clearance, scene, tasks
 from simgap.sim import constants as C
+
+if TYPE_CHECKING:
+    from simgap.robot.arm import Session
 
 REPO = Path(__file__).resolve().parents[3]
 POLICY_ENV = "ArmReachPoseDash"
@@ -101,6 +105,18 @@ class Target:
     run: str = ""                                    # the run it belongs to (configs/pose_targets.toml)
 
 
+def _vec3(values) -> tuple[float, float, float]:
+    """A position's three numbers, as floats (ValueError if there are not three)."""
+    x, y, z = map(float, values)
+    return x, y, z
+
+
+def _quat(values) -> tuple[float, float, float, float]:
+    """A quaternion's four numbers (w x y z), as floats (ValueError if there are not four)."""
+    w, x, y, z = map(float, values)
+    return w, x, y, z
+
+
 class Kinematics:
     """The policy's arm (`scene.arm("all")` with ArmReachPoseDash's ranges), posed by URDF angle: the tip's pose."""
 
@@ -122,8 +138,7 @@ class Kinematics:
         pos, mat = self.tip(q)
         quat = np.empty(4)
         mujoco.mju_mat2Quat(quat, mat)
-        return Target(name, tuple(map(float, pos)), tuple(map(float, quat)), float(hold_s), split,
-                      tuple(map(float, q)), run)
+        return Target(name, _vec3(pos), _quat(quat), float(hold_s), split, tuple(map(float, q)), run)
 
 
 def load_targets(path: Path, split: str | None = None, only: str | None = None, run: str | None = None) -> list[Target]:
@@ -146,8 +161,8 @@ def load_targets(path: Path, split: str | None = None, only: str | None = None, 
             kin = kin or Kinematics()
             target = kin.target(t["name"], t["q"], hold, t.get("split", "none"), t.get("run", ""))
         else:
-            target = Target(t["name"], tuple(map(float, t["pos"])), tuple(map(float, t["quat"])), hold,
-                            t.get("split", "none"), run=t.get("run", ""))
+            target = Target(t["name"], _vec3(t["pos"]), _quat(t["quat"]), hold, t.get("split", "none"),
+                            run=t.get("run", ""))
         out.append(target)
     out = [t for t in out if (split is None or t.split == split) and (only is None or only in t.name)
            and (run is None or t.run == run)]
@@ -232,7 +247,7 @@ class VelocityFilter:
 
     def __call__(self, q, t_s: float) -> np.ndarray:
         q = np.asarray(q, float)
-        if self.q is None:
+        if self.q is None or self.v is None:   # the first reading (q and v are set together)
             self.v = np.zeros_like(q)
         elif t_s > self.t:
             dt = t_s - self.t
@@ -256,6 +271,15 @@ def trained_env(checkpoint: Path | None) -> str:
         if found:
             return found.group(1)
     return POLICY_ENV
+
+
+class Decides(Protocol):
+    """What the loop needs of a policy (a `Policy`, or a test's stand-in): an action for an observation, and what to
+    write down about it. Its `every`, if it has one, is read with getattr (1 if not)."""
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray: ...
+
+    def describe(self) -> dict: ...
 
 
 class Policy:
@@ -333,9 +357,12 @@ class PreviewSim:
         """One policy step of `action`: every substep the targets move (`targets`), the ramp follows them and the
         physics steps, in the env's order. The targets after."""
         d = self.data
+        ramp = self.ramp
+        if ramp is None:
+            raise RuntimeError("reset() puts the arm somewhere before it steps")
         for _ in range(self.substeps):
             goal = targets.substep(action)
-            pos, vel = self.ramp.step(goal, C.TIMESTEP)
+            pos, vel = ramp.step(goal, C.TIMESTEP)
             d.ctrl[self.act] = pos + self.feedforward * vel
             mujoco.mj_step(self.model, d)
         return targets.target.copy()
@@ -446,7 +473,7 @@ class PreviewCheck:
     """What checking a preview found: the problems (empty when it may run), the closest approach, the largest load."""
 
     problems: list[str] = field(default_factory=list)
-    closest: object = None      # clearance.Reading
+    closest: clearance.Reading | None = None
     load: float = 0.0
     poses_checked: int = 0
     seconds: float = 0.0
@@ -469,7 +496,10 @@ def _start_worker(sessions) -> None:
 
 def _clearance(pose: dict[str, float]):
     """One pose's clearance with the driven joints' slack, in a worker: (the problem or None, the reading)."""
-    reading = _WORKER_CHECKER.clearance.worst(_WORKER_CHECKER.urdf(pose))
+    checker = _WORKER_CHECKER
+    if checker is None:
+        raise RuntimeError("_clearance runs in the pool's workers, which _start_worker gives a checker")
+    reading = checker.clearance.worst(checker.urdf(pose))
     return reading.problem(), reading
 
 
@@ -602,7 +632,7 @@ def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: saf
     out = None
     inner = checker.clearance
     measured = _Measured(inner)
-    checker.clearance = measured
+    checker.clearance = measured   # ty: ignore[invalid-assignment]  # stands in for the Clearance: all but `worst` passes through
     try:
         for order in _back_orders(first):
             if workers:
@@ -616,7 +646,17 @@ def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: saf
                 return checked
     finally:
         checker.clearance = inner
+    if out is None:
+        raise ValueError("no order to check the way back in")
     return out
+
+
+def one_joint_moves(checked: safety.Checked) -> list[safety.Move]:
+    """A way back's steps: one-joint moves, the only kind `safety.moves` makes."""
+    moves = [m for m in checked.steps if isinstance(m, safety.Move)]
+    if len(moves) != len(checked.steps):
+        raise TypeError("a way back holds one-joint moves only")
+    return moves
 
 
 def back_cap(checker: safety.Checker, start: Mapping[str, float]) -> float:
@@ -638,7 +678,7 @@ def check_lines(prev: Preview, check: PreviewCheck) -> list[str]:
                      f"lowest {r.floor_link.removesuffix('_link')} {r.floor_m * 100:.1f} cm, closest pair "
                      f"{r.gap_m * 1000:.0f} mm, load at most {check.load:.0%}")
     if check.back is not None and not check.back.problems:
-        moved = [m.joint for m in check.back.steps]
+        moved = [m.joint for m in one_joint_moves(check.back)]
         lines.append(f"then back to the start, one joint at a time: {', '.join(moved) or 'nothing to move'} (checked, "
                      "and checked again from where the arm stops)")
     if check.problems:
@@ -729,7 +769,7 @@ def _send(arm, log: recorder.TrialLog, sessions, goal_deg: dict[str, float], sen
                 sent[j] = c   # one not accepted (or not answered in time) goes again next step
 
 
-def drive(arm, sessions: Mapping[str, object], policy: Callable[[np.ndarray], np.ndarray], prev: Preview, settings,
+def drive(arm, sessions: Mapping[str, Session], policy: Callable[[np.ndarray], np.ndarray], prev: Preview, settings,
           stop: threading.Event | None = None, on_sample: Callable[[str, float], None] | None = None,
           on_step: Callable[[int, float, int, int, np.ndarray], None] | None = None, mocap=None,
           track_deg: float = TRACK_DEG, log: recorder.TrialLog | None = None,
@@ -833,7 +873,7 @@ def trial_name(method: str, label: str, session_dir: Path) -> str:
     return f"e2_pose_{method}_{label}_r{n}"
 
 
-def save(trial_dir: Path, *, method: str, policy: Policy, prev: Preview, check: PreviewCheck, log: recorder.TrialLog,
+def save(trial_dir: Path, *, method: str, policy: Decides, prev: Preview, check: PreviewCheck, log: recorder.TrialLog,
          plog: PolicyLog, sessions, arm, extra: dict | None = None) -> None:
     """docs/data.md's files (cmd.npz, enc.npz, mocap.npz, meta.json) plus policy.npz (every step: observation, raw
     action, joint targets) and preview.npz (the sim's run it was checked against). meta.json holds every joint's
@@ -842,11 +882,11 @@ def save(trial_dir: Path, *, method: str, policy: Policy, prev: Preview, check: 
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     cmd, enc = recorder.arrays(log)
-    np.savez(tmp / "cmd.npz", **cmd)
-    np.savez(tmp / "enc.npz", **enc)
+    recorder.save_arrays(tmp / "cmd.npz", cmd)
+    recorder.save_arrays(tmp / "enc.npz", enc)
     if log.mocap is not None:
-        np.savez(tmp / "mocap.npz", **log.mocap)
-    np.savez(tmp / "policy.npz", **plog.arrays())
+        recorder.save_arrays(tmp / "mocap.npz", log.mocap)
+    recorder.save_arrays(tmp / "policy.npz", plog.arrays())
     prev.save(tmp / "preview.npz")
     bounds = schedule(prev.targets)
     t0 = plog.t_ns[0] if plog.t_ns else None
@@ -910,7 +950,7 @@ def plan(policy: Callable[[np.ndarray], np.ndarray], targets: Sequence[Target], 
     return prev, check
 
 
-def record(arm, sessions, policy: Policy, prev: Preview, check: PreviewCheck, session_dir: Path, method: str, *,
+def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, session_dir: Path, method: str, *,
            settings, dry_run: bool, stop: threading.Event | None = None, on_sample=None, on_step=None, mocap=None,
            say: Callable[[str], None] = print, extra: dict | None = None,
            on_start: Callable[[str], None] | None = None, on_saved: Callable[[str], None] | None = None,
@@ -963,7 +1003,7 @@ def record(arm, sessions, policy: Policy, prev: Preview, check: PreviewCheck, se
                 f"{rate['period_ms_median']} ms, p95 {rate['period_ms_p95']}; read + policy + send "
                 f"{rate['compute_ms_median']} ms), {len(log.cmd_t_ns)} commands, off the preview's path at most "
                 f"{max(map(np.max, plog.stray_deg), default=0.0):.1f} deg")
-    if check.back is not None:
+    if check.back is not None and checker is not None:   # a way back comes with its checker (checked above)
         start = to_arm(settings, prev.q[0])
         back = {"index": 1, "kind": "back", "name": "back to the start", "pose_deg": start,
                 "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
@@ -990,20 +1030,21 @@ def come_back(arm, sessions, start: Mapping[str, float], checker: safety.Checker
         say(f"no encoder reading from {missing}: the arm stays where it is; bring it back from the dashboard")
         return False
     here = {j: read[j].deg for j in JOINTS}
-    first = [m.joint for m in planned.steps]
+    first = [m.joint for m in one_joint_moves(planned)]
     say("checking the way back from where the arm stopped ...")
     checked = way_back(here, start, checker, back_cap(checker, start), first=first, workers=workers)
     if checked.problems:
         say("the way back failed its check, so the arm stays where it is; bring it back from the dashboard:\n  "
             + "\n  ".join(checked.problems[:6]))
         return False
-    say("back to the start: " + ", ".join(f"{m.joint} to {m.to_deg:.1f}" for m in checked.steps))
-    for m in checked.steps:
+    moves_back = one_joint_moves(checked)
+    say("back to the start: " + ", ".join(f"{m.joint} to {m.to_deg:.1f}" for m in moves_back))
+    for m in moves_back:
         recorder.move_to(arm, sessions, {m.joint: m.to_deg}, stop=stop, on_sample=on_sample, log=moves)
     return True
 
 
-def run(arm, sessions, policy: Policy, targets: Sequence[Target], session_dir: Path, method: str, *, settings,
+def run(arm, sessions, policy: Decides, targets: Sequence[Target], session_dir: Path, method: str, *, settings,
         checker: safety.Checker, dry_run: bool, confirm: Callable[[str], bool], back: bool = True,
         moving: Sequence[str] | None = None, say: Callable[[str], None] = print, **kwargs) -> Path | None:
     """From where the arm stands: preview, check, ask `confirm`, then `record`. None when nothing moved."""

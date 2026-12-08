@@ -107,7 +107,7 @@ class TrialVideo:
         return self.path
 
 
-def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     faces = ((("/System/Library/Fonts/Menlo.ttc", 1), ("DejaVuSansMono-Bold.ttf", 0)) if bold else
              (("/System/Library/Fonts/Menlo.ttc", 0), ("DejaVuSansMono.ttf", 0)))
     for name, index in faces:
@@ -620,11 +620,15 @@ class App:
                 "bodies in Motive and register (uv run python -m simgap.mocap.view register --natnet), or untick "
                 "OptiTrack to run without it.")
             return False
+        logger = self.logger
+        if logger is None:
+            say("OptiTrack is not streaming: nothing moved. Untick OptiTrack to run without it.")
+            return False
         deadline = time.monotonic() + 3.0
         bodies: dict = {}
         while time.monotonic() < deadline:
             now = time.time_ns()
-            bodies = {b: R.pose(p, q) for b, (t_ns, p, q) in self.logger.latest().items()
+            bodies = {b: R.pose(p, q) for b, (t_ns, p, q) in logger.latest().items()
                       if now - t_ns < V.STALE_S * 1e9}
             if "base" in bodies and len(bodies) == len(R.BODIES):
                 break
@@ -634,6 +638,9 @@ class App:
             return False
         tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
         v = tracker.step(bodies, self.urdf(self.live_enc))
+        if v is None:   # the base was seen above, so the tracker has its anchor: not expected
+            say("OptiTrack's arm could not be placed: nothing moved. Untick OptiTrack to run without it.")
+            return False
         problems, unchecked = V.disagreements(v, self.live_enc, self.urdf_map)
         blind = [j for j in e1.DRIVEN if j in unchecked]
         if blind:
@@ -746,6 +753,8 @@ class App:
 
     def show_preview(self, dt: float) -> None:
         plan = self.plan
+        if plan is None:
+            return
         if self.playing:
             self.clock = min(plan.total, self.clock + dt * float(self.speed.get().rstrip("x")))
             if self.clock >= plan.total:
@@ -825,6 +834,8 @@ class App:
         """The running step: (seconds into it, its planned length, where that puts the run on the plan's
         timeline). A step that runs past its planned length holds the timeline at its end."""
         plan, i = self.plan, self.run_step
+        if plan is None or i is None:
+            raise RuntimeError("run_progress needs a run under way")
         start = plan.starts.get(i, 0.0)
         end = plan.starts.get(i + 1, plan.total)
         into = time.monotonic() - self.run_step_at
@@ -836,7 +847,8 @@ class App:
         self._scale_lock = True
         self.scale.set(at)
         self._scale_lock = False
-        self.time_lbl.configure(text=f"{_clock(at)} / {_clock(self.plan.total)}")
+        total = self.plan.total if self.plan is not None else 0.0
+        self.time_lbl.configure(text=f"{_clock(at)} / {_clock(total)}")
 
 
 def _clock(seconds: float) -> str:

@@ -24,6 +24,7 @@ cd EC518-Final-Project
 uv sync --extra sim --extra cpu --extra robot   # desktop; SCC: --extra sim --extra cuda (docs/scc.md)
 uv run pytest                                   # includes: the arm's URDF loads in MuJoCo
 uv run ruff check
+uv run ty check                                 # types (pyproject.toml [tool.ty])
 ```
 
 Install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh` (Linux) or `brew install uv` (macOS).

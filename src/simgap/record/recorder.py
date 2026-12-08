@@ -23,7 +23,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -277,10 +277,10 @@ def save(trial_dir: Path, trial: Trial, log: TrialLog, sessions: Session | dict[
         sessions = {sessions.joint: sessions}
     n_cmd, n_enc = len(log.cmd_t_ns), len(log.enc_t_ns)
     cmd, enc = arrays(log)
-    np.savez(tmp / "cmd.npz", **cmd)
-    np.savez(tmp / "enc.npz", **enc)
+    save_arrays(tmp / "cmd.npz", cmd)
+    save_arrays(tmp / "enc.npz", enc)
     if log.mocap is not None:
-        np.savez(tmp / "mocap.npz", **log.mocap)
+        save_arrays(tmp / "mocap.npz", log.mocap)
     if isinstance(traj, Motion):
         trajectory = {"name": traj.name, "kind": traj.kind, "params": traj.params, "joints": list(traj.joints),
                       "start_deg": traj.start, "box_deg": {j: list(b) for j, b in traj.box.items()},
@@ -321,6 +321,12 @@ def read_rate(log: TrialLog, joints: Sequence[str]) -> float:
     return (len(t) - 1) / ((t[-1] - t[0]) / 1e9) if len(t) > 1 and t[-1] > t[0] else 0.0
 
 
+def save_arrays(path: Path, arrays: Mapping[str, np.ndarray]) -> None:
+    """`np.savez(path, **arrays)`. numpy's own default, allow_pickle=True, is given by name: otherwise a type checker
+    matches the `**arrays` against it."""
+    np.savez(path, allow_pickle=True, **arrays)
+
+
 def arrays(log: TrialLog) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     """A log's commands and readings as docs/data.md's cmd.npz and enc.npz columns."""
     cmd = {"t_ns": np.array(log.cmd_t_ns, np.int64), "joint": np.array(log.cmd_joint, dtype=str),
@@ -338,7 +344,7 @@ def write_run(run_dir: Path, route: dict, moves: TrialLog) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     cmd, enc = arrays(moves)
     tmp = run_dir / "moves.tmp.npz"
-    np.savez(tmp, **{f"cmd_{k}": v for k, v in cmd.items()}, **{f"enc_{k}": v for k, v in enc.items()})
+    save_arrays(tmp, {f"cmd_{k}": v for k, v in cmd.items()} | {f"enc_{k}": v for k, v in enc.items()})
     tmp.replace(run_dir / "moves.npz")
     tmp = run_dir / "route.tmp.json"
     tmp.write_text(json.dumps(route, indent=1) + "\n")

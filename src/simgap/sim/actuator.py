@@ -45,6 +45,14 @@ class Caps:
     accel: float | np.ndarray  # rad/s^2 (m/s^2 for the jaw)
 
 
+@dataclass(frozen=True)
+class JointCaps(Caps):
+    """Caps with one value per joint, in a joint list's order: what `session_caps` returns."""
+
+    speed: np.ndarray
+    accel: np.ndarray
+
+
 def ramp_accel(acc: int, reduction: float) -> float:
     """The joint's acceleration, rad/s^2, under MKS ramp `acc` (1-255) through `reduction` (motor turns per joint
     turn)."""
@@ -53,7 +61,7 @@ def ramp_accel(acc: int, reduction: float) -> float:
     return 2 * math.pi / 60 / ((256 - acc) * TICK_S) / reduction
 
 
-def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS, limits: Path = LIMITS) -> Caps:
+def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS, limits: Path = LIMITS) -> JointCaps:
     """Each joint's caps, in `joints`' order, as the real arm runs (the user's call, Dec 7: the dashboard's speeds
     and ramps, nothing faster or steeper).
 
@@ -74,7 +82,7 @@ def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS
         j = saved[name]
         speed.append(math.radians(min(j["speed_dps"], j["max_speed_dps"])))
         accel.append(ramp_accel(j["acc"], C.REDUCTION[name]))
-    return Caps(speed=np.array(speed), accel=np.array(accel))
+    return JointCaps(speed=np.array(speed), accel=np.array(accel))
 
 
 def _urdf_deg(saved: dict, deg: float) -> float:

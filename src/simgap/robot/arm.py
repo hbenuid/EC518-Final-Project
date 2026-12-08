@@ -24,19 +24,30 @@ from __future__ import annotations
 import math
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from robotic_arm import Arm, CANInterface, JointLimits
 from robotic_arm.config import JOINTS, JointConfig
 from robotic_arm.motor_driver import Cmd
 
+if TYPE_CHECKING:
+    from robotic_arm.fake import FakeBoards
+
 TX_GAP_S = 0.001   # the shortest gap between two frames to one board: robotic-arm's dashboard/bus.py measured it
 MOTION = {Cmd.MOVE_TO_AXIS, Cmd.MOVE_RELATIVE_AXIS, Cmd.SPEED, Cmd.EMERGENCY_STOP, Cmd.ENABLE, Cmd.GO_HOME,
           Cmd.SET_ZERO}
 TICK_S = 50e-6     # the MKS ramp: 1 RPM every (256 - acc) ticks of 50 us (manual V1.0.9 §9.1)
+
+
+class BusArm(Arm):
+    """robotic_arm's Arm as `connect` yields it, plus `fake`: a dry run's simulated boards (None on the real arm),
+    whose received frames tests read."""
+
+    fake: FakeBoards | None = None
 
 
 def joint_config(name: str) -> JointConfig:
@@ -153,7 +164,7 @@ def find_port() -> str:
 
 @contextmanager
 def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool = False,
-            start_deg: dict[str, float] | None = None) -> Iterator[Arm]:
+            start_deg: dict[str, float] | None = None) -> Generator[BusArm]:
     """The arm on its bus, checked homed, stopped with 0xF7 to every mapped board on Ctrl+C or any exception.
 
     Nothing moves unless the user homed all six joints in the dashboard and that homing still holds
@@ -174,9 +185,9 @@ def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool 
                                      for c in JOINTS if c.can_id is not None])
         can = GappedCAN(bus_name, "virtual", bitrate=None, echo=True)
     else:
-        if channel is None and interface == "slcan":
-            channel = find_port()
         if interface == "slcan":
+            if channel is None:
+                channel = find_port()
             holders = port_holders(channel)
             if holders:
                 raise BusyError(f"the CAN adapter {channel} is open in another program ({', '.join(holders)}): close "
@@ -186,13 +197,15 @@ def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool 
     try:
         if fake is not None:
             scratch = tempfile.TemporaryDirectory(prefix="simgap-dry-homing-")
-            arm = Arm(can, homing_path=Path(scratch.name) / "homing.json")
+            arm = BusArm(can, homing_path=Path(scratch.name) / "homing.json")
             for name, deg in (start_deg or {}).items():
                 joint = arm.joints[name]
+                if joint.config.can_id is None:
+                    raise ValueError(f"{name} has no board on the bus: no start angle to give it")
                 fake.boards[joint.config.can_id].position = joint.deg_to_counts(deg)
             _home_the_fakes(arm, fake)
         else:
-            arm = Arm(can)
+            arm = BusArm(can)
         arm.fake = fake   # the simulated boards of a dry run (None on the arm): tests read what they received
         arm.check_homing()   # HomingError, nothing moved, unless the user's homing holds
         try:
@@ -211,7 +224,7 @@ def connect(channel: str | None = None, interface: str = "slcan", dry_run: bool 
             scratch.cleanup()
 
 
-def _home_the_fakes(arm: Arm, fake) -> None:
+def _home_the_fakes(arm: Arm, fake: FakeBoards) -> None:
     """A dry run's homing record: every simulated board homed where it stands, as the dashboard's homing would
     leave a real one (its zero at the switch, so the joint reads its home angle there)."""
     from robotic_arm import homing
@@ -219,6 +232,8 @@ def _home_the_fakes(arm: Arm, fake) -> None:
     at = time.strftime("%Y-%m-%dT%H:%M:%S")
     record = {}
     for c in JOINTS:
+        if c.can_id is None:   # no board on the bus, as FakeBoards was built
+            continue
         board = fake.boards[c.can_id]
         record[c.name] = homing.Homed(c.can_id, c.sign, 0, board.position + board.encoder_offset, "dry run", at)
     homing.save(record, arm.homing_path)

@@ -92,12 +92,14 @@ def test_the_tracker_shows_no_gap_when_optitrack_agrees_and_sees_the_base_move(f
     tracker = V.Tracker(reg, fk)
     q = dict(base_yaw=0.2, shoulder_pitch=0.8, elbow_pitch=1.0, **HELD)
     v = tracker.step(bodies_at(fk, q), q)
+    assert v is not None
     assert set(v.gaps) == set(V.GAP_LINKS) and all(mm < 1e-3 and deg < 1e-3 for mm, deg in v.gaps.values())
     assert v.drift == pytest.approx((0.0, 0.0), abs=1e-6) and not v.missing
     # The base slides 2 mm and the forearm's body is hidden: the drift shows, the forearm is drawn from the angles.
     seen = bodies_at(fk, q, base_moved=transform([0, 0, 1], 0.0, [0.002, 0, 0]))
     del seen["forearm"]
     v = tracker.step(seen, q)
+    assert v is not None
     assert v.drift[0] == pytest.approx(2.0, abs=1e-6) and v.missing == ["forearm"]
     assert "forearm_link" not in v.tracked and "forearm_link" in v.links
 
@@ -105,7 +107,9 @@ def test_the_tracker_shows_no_gap_when_optitrack_agrees_and_sees_the_base_move(f
 def test_text_reads_in_the_arm_s_own_degrees(fk):
     reg = R.solve([R.Sample(bodies_at(fk, q), q) for q in sweeps()], fk)
     q = dict(base_yaw=0.2, shoulder_pitch=-0.8, elbow_pitch=1.0, **HELD)   # the arm's -88.6, inside its range
-    left, right = V.text(V.Tracker(reg, fk).step(bodies_at(fk, q), q), URDF_MAP, "test")
+    v = V.Tracker(reg, fk).step(bodies_at(fk, q), q)
+    assert v is not None
+    left, right = V.text(v, URDF_MAP, "test")
     row = left.split("\n").index("shoulder_pitch")
     encoder = float(right.split("\n")[row].split()[0])
     assert encoder == pytest.approx((math.degrees(-0.8) + 134.41) / -1.0, abs=0.01)
@@ -218,6 +222,7 @@ def test_the_dashboard_s_angles_feed_the_ghost(fk):
     reg = R.solve([R.Sample(bodies_at(fk, s), s) for s in sweeps()], fk)
     true = dict(base_yaw=0.2, shoulder_pitch=0.8, elbow_pitch=1.0, **HELD)
     v = V.Tracker(reg, fk).step(bodies_at(fk, true), {"base_yaw": 0.2})
+    assert v is not None
     assert v.gaps and all(mm < 1e-3 for mm, _ in v.gaps.values())
     left, right = V.text(v, URDF_MAP, "x")
     assert right.split("\n")[left.split("\n").index("elbow_pitch")].split()[0] == "-"

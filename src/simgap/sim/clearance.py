@@ -35,7 +35,7 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import cKDTree  # ty: ignore[missing-module-member]  # compiled (scipy's _ckdtree): ty sees no members
 
 from simgap.sim import constants as C
 from simgap.sim import scene

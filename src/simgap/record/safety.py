@@ -252,6 +252,8 @@ def _go(pose: dict[str, float], targets: Mapping[str, float], checker: Checker, 
         if not any(r[0] for r in results):
             tried = (order, results)
             break
+    if tried is None:
+        raise ValueError(f"no order given moves every joint of {sorted(targets)}")
     order, results = tried
     for j, (problems, reading, share) in zip(order, results, strict=True):
         out.steps.append(Move(j, dict(pose), targets[j]))
