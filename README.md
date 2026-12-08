@@ -3,9 +3,9 @@
 BU EC518 Robot Learning final project, by Benjamin Hsu and Thanumaliyen Jayakumar.
 
 Policies trained in simulation miss their targets on real robots, and the gap is largest on low-cost arms. This
-project replicates two recent methods on a 3D-printed six-joint arm and compares them with domain randomization:
-- ASAP's delta action model, which corrects the simulator
-- actuator reality shaping, which makes each real joint behave like its simulated model
+project replicates ASAP's delta action model, which corrects the simulator, on a 3D-printed six-joint arm, and
+compares it with domain randomization on a 6-joint pose reach. Actuator reality shaping, which makes each real joint
+behave like its simulated model, was the proposal's second method; it was dropped on Dec 8 for time (`PLAN.md` D11).
 
 The arm's encoders sit before its belt and cycloidal reductions, so the project also asks whether the learned
 correction needs ground truth. It is fitted once on encoder data and once on OptiTrack motion capture.
@@ -40,7 +40,7 @@ docs/
   proposal.pdf           the revised proposal
   hardware.md            the arm: joints, reductions, encoders, CAN, the limits that shape the experiments
   sim.md                 Playground 1.0.1 stack, the arm's scene, environments, randomization, sysid
-  methods.md             DR, the delta action model, actuator reality shaping: what is implemented and how
+  methods.md             DR and the delta action model (reality shaping, dropped): what is implemented and how
   mocap.md               OptiTrack: markers, rigid bodies, NatNet, joint angles from poses
   data.md                trial log format, the one clock, train/test splits
   experiments.md         E0-E2: protocols, metrics, which question each answers
@@ -48,12 +48,12 @@ docs/
   papers/                git-ignored local copies: ASAP, reality shaping, the MKS CAN manual V1.0.9
 src/simgap/
   sim/                   the arm's MjSpec scene, Playground 1.0.1 environments, training entry point
-  robot/                 the experiment layer over robotic_arm: joint map, safe box, caps, e-stop
+  robot/                 the experiment layer over robotic_arm: the dashboard's limits, speed and ramp, e-stop
   mocap/                 NatNet client, joint angles from rigid-body poses
-  record/                the synchronized trial logger
-  methods/               delta action model, reality-shaping controllers
+  record/                the recording windows (E1's, and the live policy loop's), the trial logger, the sim checks
+  methods/               the delta action model
   analysis/              gap decomposition, metrics, report figures
-configs/                 experiment and training configs, TOML (splits are fixed here before recording)
+configs/                 experiment configs, TOML: E1's trials, E2's targets (splits are fixed here before recording)
 scc/                     SCC job templates
 tests/                   pytest; no hardware, network or GPU
 report/                  final report (IEEEtran; `make` in report/)

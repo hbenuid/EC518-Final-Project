@@ -246,9 +246,9 @@ more driven joints switches over with `--env_overrides='{"variant": "<name>"}'`.
 **Shared by all of them.**
 - The scene: a floor at z = 0 (the table top), with `scene.arm(variant)` attached under `arm/`. 2 ms physics,
   `implicitfast`, 50 Hz policy, 10 s episodes.
-- Actions are **absolute joint targets**: a policy output in [−1, 1] maps onto each joint's allowed range. Task-level
-  processors can't see features, so a residual on the reference isn't clean in reaf, and absolute targets carry
-  straight over to the real arm's 0xF5.
+- Actions are **absolute joint targets** (`ArmReachPoseDash`'s are joint speeds instead, below): a policy output in
+  [−1, 1] maps onto each joint's allowed range. Task-level processors can't see features, so a residual on the
+  reference isn't clean in reaf, and absolute targets carry straight over to the real arm's 0xF5.
 - Every target goes through `components.RampCommands`, a device-layer processor that runs every physics substep. It
   is the batched torch twin of `actuator.Ramp` plus `servo_ctrl`, and a test checks it against them. Each world's ramp
   restarts from its measured angles after a reset. Each joint ramps under its own caps, `session_caps(joints=…)`:
