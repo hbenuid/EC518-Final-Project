@@ -7,7 +7,7 @@ moves, change it here and say why in the commit.
 
 - **Deadlines** (the user, Dec 5): the presentation is **Wed Dec 9** and the report is due **Thu Dec 17**. Both
   replace the Dec 10 of the Nov 17 plan.
-- **The arm is fully built** and all six joints drive over CAN from `simgap.record` (the recording window and
+- **The arm is fully built** and all six joints drive over CAN from `simgap.record` (the recording windows and
   `simgap.record.e1`). Every move keeps the dashboard's saved limits, speed and ramp (D10), every pose of a run is
   checked in sim first, and a live guard stops a run (R3).
 - **OptiTrack** is on demand, with no booking. 19 balls sit on four bodies (robotic-arm `6d5fb21`). The Dec 7 session
@@ -134,7 +134,7 @@ Today, Dec 8, for the presentation:
         run can feed a delta model and replay in sim.
       - It is tried first on the simulated boards, end to end.
 
-      Dec 8, built (`simgap.record.policy`, and its window `simgap.record.policy_app`, which shows the encoders',
+      Dec 8, built (`simgap.record.policy`, and its window, now the recording window `simgap.record.window`, which shows the encoders',
       OptiTrack's and the sim preview's arms together); not yet run on the arm. A test pins its observation to the
       env's (1e-5), its targets to `VelocityTargets`, and its preview sim to the env (0.5° over 2 s). The real arm may
       lag the preview, so the 10° stop compares each pose with the preview's from 2 s before to 0.5 s after the same

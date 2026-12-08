@@ -1,7 +1,7 @@
 """E1 on the real arm: plan, check and record the trials of configs/e1.toml (docs/experiments.md).
 
-The recording window (`simgap.record.app`) is the usual way: it previews a run, then runs it with a STOP. These are
-the same steps from a terminal:
+The recording window (`simgap.record.app`, outdated since Dec 8: sessions run from `simgap.record.window`, which records
+the rest and the sync moves too) previews a run, then runs it with a STOP. These are the same steps from a terminal:
 
     uv run python -m simgap.record.e1 plan --joint base_yaw                  # the route, its time, checked in sim
     uv run python -m simgap.record.e1 run --session data/2026-12-08_e1 --joint base_yaw --dry-run

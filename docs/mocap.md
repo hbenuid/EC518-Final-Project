@@ -153,7 +153,7 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   strip, F4 on the forearm's side strip, G4 on the gripper cage (robotic-arm, pinned at `6d5fb21`). Motive's bodies
   are re-made from all their balls, then re-registered: `register --natnet` refuses a body whose Motive ball count
   differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5_old` predates the new balls. Every registration made before the 19-ball bodies ends in `_old` (Dec 8): the windows use the newest that doesn't, and refuse a run with OptiTrack while there is none.
-- **The encoders against OptiTrack before every run.** The recording windows (E1's and the policy loop's) refuse to
+- **The encoders against OptiTrack before every run.** Both recording windows (the current one and E1's outdated one) refuse to
   move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
   three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing
   (`docs/robotic_arm.md`).
@@ -175,10 +175,12 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 3. **Noise floor**: 30 s with everything still, giving the per-body position and angle σ.
 4. Axis-fit sweeps for every assembled joint.
 5. Sync move (`docs/data.md`).
-6. The experiments, robotic-arm's dashboard closed. E1 from the recording window
-   (`uv run python -m simgap.record.app`): it previews each run in sim, then runs and records it, showing the arm as
-   the encoders and OptiTrack see it and saving a video of each trial. E2 from the policy loop's window
-   (`uv run python -m simgap.record.policy_app`), which shows the sim preview's arm beside those two.
+6. The experiments, robotic-arm's dashboard closed, from the recording window
+   (`uv run python -m simgap.record.window`). It previews each run in sim, then runs and records it, showing the
+   arm as OptiTrack sees it beside the sim preview's and saving a video of each trial. Its "record" box also takes the
+   rest (step 3) and the sync moves (steps 5 and 7), so a session's noise floor and sync moves land in its own folder.
+   E1's recording window (`uv run python -m simgap.record.app`) is **outdated since Dec 8** (the user's call): it
+   still works, for E1's single-joint trials, and says so in its title and a banner.
 7. Sync move again at the end.
 
 ## Streaming (MQTT, the RASTIC lab)

@@ -1,6 +1,6 @@
 """The live policy loop (PLAN.md P4, D12): a trained ArmReachPoseDash policy drives the real arm.
 
-The recording window for it (`simgap.record.policy_app`) is the usual way: it shows the arm as the encoders, OptiTrack
+The recording window for it (`simgap.record.window`) is the usual way: it shows the arm as the encoders, OptiTrack
 and the sim preview see it, with a STOP. These are the same steps from a terminal:
 
     uv run python -m simgap.record.policy preview --checkpoint runs/posedash_v4b_dr_s0/model_799.pt \
@@ -1078,7 +1078,7 @@ def cmd_run(args) -> None:
     if args.checkpoint is None and not args.dry_run:
         raise SystemExit("a real run needs a trained --checkpoint")
     if not args.dry_run and not args.no_mocap:
-        raise SystemExit("with OptiTrack, run from the window (simgap.record.policy_app): it checks the encoders "
+        raise SystemExit("with OptiTrack, run from the window (simgap.record.window): it checks the encoders "
                          "against OptiTrack and keeps the live guard. Or pass --no-mocap.")
     policy = Policy(args.checkpoint)
     session_dir = Path(args.session)

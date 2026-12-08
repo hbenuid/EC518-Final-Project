@@ -50,7 +50,7 @@ src/simgap/
   sim/                   the arm's MjSpec scene, Playground 1.0.1 environments, training entry point
   robot/                 the experiment layer over robotic_arm: the dashboard's limits, speed and ramp, e-stop
   mocap/                 NatNet client, joint angles from rigid-body poses
-  record/                the recording windows (E1's, and the live policy loop's), the trial logger, the sim checks
+  record/                the recording window (policy runs, rest, sync), E1's outdated one, the logger, the sim checks
   methods/               the delta action model
   analysis/              gap decomposition, metrics, report figures
 configs/                 experiment configs, TOML: E1's trials, E2's targets (splits are fixed here before recording)
