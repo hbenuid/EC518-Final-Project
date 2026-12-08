@@ -3,77 +3,114 @@
 The live plan: status, re-dated milestones, tasks, open decisions, risks. Tick boxes as tasks finish. When a date
 moves, change it here and say why in the commit.
 
-## Status (Nov 17)
+## Status (Dec 8)
 
-- **Milestone 1 is done** (Nov 17, five days early). Everything so far is in sim or in the driver: nothing has run on
-  the real arm or on OptiTrack yet. The proposal's milestones 1–3 (Oct 31, Nov 4, Nov 11) were missed, and everything
-  below is re-dated from Nov 17 to the **Dec 10** final report and presentation.
-- **Sim** (`docs/sim.md`):
-  - The arm's scene is built in code from the submodule URDF, with an actuator model on every joint that ramps each
-    target as the MKS driver does (S1, S2, S2b).
-  - `ArmJointTrack-<joint>` trained on the desktop CPU for base_yaw, shoulder and elbow, nominal and DR, in about
-    5 min each (S3). `ArmReach3` trained on SCC GPUs, three seeds each nominal and DR, in 7–16 min each (S4).
-  - Both are on the `full` variant, which welds the wrist, so they are retrained once the envs move to `all` (S5, S6).
-    `simgap.sim.evaluate` measured the reach's settled tip error on Nov 18: 6 mm in sim (S7).
-  - `ArmReachPose` (S7, Nov 18): position **and** orientation on the `all` arm, wrist driven, sim only. It settles
-    12 mm and 7° from its targets.
-- **Arm:**
-  - **base_yaw** is assembled and drivable over CAN.
-  - **shoulder_pitch and elbow_pitch** are expected by **~Dec 1**.
-  - The wrist joints and gripper **stay mounted** (D1). Every joint is drivable in sim (the `all` variant). On the
-    real arm they come after the three DRIVEN joints (R5, R6).
-  - The full arm holds itself in about two thirds of its shoulder × elbow range, with the 48 mm motors at 0.59 N·m
-    (MKS current 2000 mA). Its worst pose needs 6.48 N·m of the shoulder's 6.81. robotic-arm's
-    `cycloidal_drive.md` §7 assumed a 0.45 N·m motor and estimates 5.2–6.1 N·m, so E0 checks the motors and the
-    current (`docs/hardware.md`).
-  - The gripper's motor is an **MG996R hobby servo on PWM, not a SERVO42D on CAN**, so the real gripper needs a
-    driver of its own (R6, D8).
-- **Driver:** robotic-arm's `robotic_arm` package (R0, D9), pinned at `8092565` and installed by the `robot` extra.
-  The CAN ids, the signs and the boards' firmware stay placeholders until E0.
-- **OptiTrack:** access is arranged, but no session is booked (D5) and nothing has been streamed.
-- **Stack:** MuJoCo Playground 1.0.1 (PyTorch + MuJoCo Warp + RSL-RL), chosen Nov 17 over the frozen JAX 0.2.0
-  (`docs/sim.md`). Single-joint envs train on the desktop CPU, the reach on BU SCC GPUs with CUDA 13 (`docs/scc.md`).
-- **Next:** R1 (`simgap.robot`, unblocked by R0), then E0 on base_yaw (R2). O1–O3 in parallel, for Milestone 2 on
-  Nov 24. Decisions due: D4 (Nov 18), D5 (Nov 19), D3 (Nov 20), D7 (before R1).
+- **Deadlines** (the user, Dec 5): the presentation is **Wed Dec 9** and the report is due **Thu Dec 17**. Both
+  replace the Dec 10 of the Nov 17 plan.
+- **The arm is fully built** and all six joints drive over CAN from `simgap.record` (the recording window and
+  `simgap.record.e1`). Every move keeps the dashboard's saved limits, speed and ramp (D10), every pose of a run is
+  checked in sim first, and a live guard stops a run (R3).
+- **OptiTrack** is on demand, with no booking. 19 balls sit on four bodies (robotic-arm `6d5fb21`). The Dec 7 session
+  recorded the all-joints set (20 trials) and the every-joint hops (10) in `data/2026-12-07_e1`, but no rest, sweeps or
+  sync move. The shoulder and elbow read 5–6° off OptiTrack, a constant offset the encoders cannot see (O7).
+- **wrist_roll turns the wrong way.** OptiTrack sees it turn against its encoder in every Dec 7 hop, and the
+  dashboard's Twin turns opposite to the real gripper (the user, Dec 8). The fix belongs to robotic-arm (P1).
+- **Every policy predates D10.** They were trained Nov 17–18 on the repo's old 60 °/s caps, so they are retrained
+  (P2).
+- **Decided Dec 8** (the user):
+  - The methods are compared on the **6-joint pose reach** (`ArmReachPose`) alone: nominal (M0), DR (M1), DR + a
+    delta model fitted on encoder data (M2), and DR + one fitted on OptiTrack data (M3) (D11).
+  - Every policy runs on the arm through a **live policy loop**, checked by a sim preview and stopped if it strays
+    (D12).
+  - **Reality shaping (M4) is dropped**, for time.
+- **Next:** P1–P5 today (Dec 8), so the DR policy runs on the real arm for the presentation. If it doesn't, the
+  presentation shows the retrained DR policy in sim, with the Dec 7 gap results.
 
 ## What changed from the proposal
 
 | proposal | now | why |
 |---|---|---|
-| Reaching with "all assembled joints" | A **3-DOF position reach** (base_yaw + shoulder + elbow), and **single-joint tracking** for every method | Only base_yaw is assembled, and the shoulder and elbow arrive ~Dec 1. The wrist stays mounted (D1), but driving it on the real arm is a Could. Single-joint results are the floor that survives a late shoulder or elbow. |
-| Milestones Oct 31 – Dec 10 | Nov 22 – Dec 10, below | Nothing built before Nov 17 |
-| Methods compared on reaching | Compared on single-joint tracking **and** reaching | ASAP's delta model and reality shaping are both per-joint at heart, so each joint gives a full comparison |
+| Reaching with "all assembled joints" | The **6-joint pose reach** (`ArmReachPose`: the tip to a target position and orientation, the gripper held) is the one task every method is compared on. Single-joint work stays as E1's gap measurement only. | The arm is fully built (Dec 5), and the user chose the task Dec 8 (D11). |
+| Milestones Oct 31 – Dec 10 | Presentation Dec 9, report Dec 17, below | Nothing built before Nov 17; the report is due Dec 17 |
+| DR vs the delta action model vs actuator reality shaping | DR vs the delta action model, fitted twice (encoder, OptiTrack), with nominal as a baseline. **Reality shaping dropped.** | Time (the user, Dec 8). Its identification also needs speed-mode steps with no ramp, which D10 rules out. |
+| Moves as fast as [3]'s tests | The dashboard's saved speed and ramp (15 °/s; 22 °/s² at the shoulder) | The user's rule, Dec 7 (D10) |
 
 **Priority order** (cut from the bottom if time runs short):
-1. **Must.** E1 gap decomposition on base_yaw (H1 on a belt joint). M0–M3 on base_yaw single-joint tracking (H3, H2
-   without reality shaping). The reach policy trained in sim.
-2. **Should.** E1 on shoulder and elbow (H1, cycloidal vs belt). Reality shaping on base_yaw (H2 complete).
-3. **Could.** The 3-DOF reach on hardware with M0–M4. The wrist and gripper on the arm (D1 revised Nov 17):
-   bring-up (R5, R6), E1 and single-joint tracking on the wrist joints, and the reach with the wrist driven. In sim
-   they cost little and come with S6. Orientation reaching **in sim** (S7; moved up from Won't on Nov 17, the user's
-   call): it gives the wrist a job, since a position target alone leaves the wrist redundant.
-4. **Won't.** Orientation reaching on hardware: it needs the wrist brought up (R5) and wrist markers (O6), which come
-   last. Grasping: the sim has no contacts, so the gripper is a joint with mass, not a grasp.
+1. **Must.** M0–M3 on the pose reach on the real arm, on held-out test targets, scored by OptiTrack (H2 without M4,
+   H3). The DR policy on the arm for the Dec 9 presentation, or in sim as the fallback.
+2. **Should.** E1's gap decomposition (H1) from the Dec 7 trials plus the policy runs, on every joint.
+3. **Won't.** Reality shaping (M4). Grasping, and the gripper's driver (R6): the pose reach holds the gripper.
+   Single-joint tracking comparisons.
 
-## Milestones (re-dated)
+## Milestones (re-dated Dec 8)
 
-| # | milestone | proposal | new date | depends on |
+| # | milestone | proposal | date | depends on |
 |---|---|---|---|---|
-| 1 | Reach policy (3-DOF) and single-joint tracking policy trained in MuJoCo Playground | Oct 31 | **Nov 22**: done Nov 17 (S3, S4) | the arm scene (S1), actuator model |
-| 2 | OptiTrack and encoder logging on one clock (base_yaw) | Nov 4 | **Nov 24** | CAN layer, marker mounts, a lab session |
-| 3 | Baseline gap measured in single-joint tests: base_yaw, then shoulder and elbow as they arrive | Nov 11 | **Nov 25** (base_yaw), **Dec 2** (shoulder, elbow) | 1, 2 |
-| 4 | Domain-randomized policy tested on the arm | Nov 18 | **Nov 25** (single-joint), **Dec 3** (reach) | 1, 2 |
-| 5 | Delta action models (encoder, OptiTrack) tested | Nov 25 | **Nov 30** (single-joint), **Dec 4** (reach) | 3 |
-| 6 | Reality-shaping joint controllers tested | Dec 2 | **Nov 30** (base_yaw), **Dec 4** (shoulder, elbow) | 2, E0 polling rate |
-| 7 | Full comparison and analysis | Dec 6 | **Dec 6** | 3–6 |
-| 8 | Final report and presentation | Dec 10 | **Dec 10** | 7 |
-
-Thanksgiving is Thu Nov 26. Plan week 2's lab sessions around it (D5).
+| 1 | Policies trained in MuJoCo Playground | Oct 31 | done Nov 17–18; **retrained under D10 Dec 8** (P2) | the arm scene, actuator model |
+| 2 | OptiTrack and encoder logging on one clock | Nov 4 | done Dec 7, **sync move Dec 8** (P5) | CAN layer, markers |
+| 3 | Baseline gap measured | Nov 11 | first numbers Dec 7 (every-joint hops); with the policy runs, **Dec 14** (P9) | 1, 2 |
+| 4 | Domain-randomized policy tested on the arm | Nov 18 | **Dec 8** (P5), shown Dec 9 | P1–P4 |
+| 5 | Delta action models (encoder, OptiTrack) fitted, DR fine-tuned with each | Nov 25 | **Dec 12** (P6, P7) | 4 |
+| 6 | Reality-shaping joint controllers tested | Dec 2 | **dropped Dec 8** | |
+| 7 | Full comparison on the arm, and analysis | Dec 6 | **Dec 14** (P8, P9) | 5 |
+| 8 | Presentation; final report | Dec 10 | presentation **Dec 9**; report **Dec 17** (P10) | 4; 7 |
 
 ## Tasks
 
 Owners are TBD (D4). **S** = sim, **R** = robot, **O** = OptiTrack, **M** = methods, **A** = analysis/report. A task
 lists what it blocks.
+
+### The final plan: Dec 8–17 (decided Dec 8)
+
+**P** = the final plan. These come first. The weeks below are the Nov 17 plan, kept as a record: an open box there is
+superseded by a P task unless a P task points to it.
+
+Today, Dec 8, for the presentation:
+- [ ] P1 wrist_roll's direction fixed in robotic-arm: the Twin turns opposite to the real gripper (the user, Dec 8),
+      and OptiTrack sees it turn against its encoder. Check the reduction while there: OptiTrack saw about 0.83× the
+      encoder's motion. Fixed in a robotic-arm session (a branch, a PR the user merges), then the pin is bumped here.
+      Then remove the charts' wrist_roll sign flip. *Blocks P2 and P5.*
+- [ ] P2 `ArmReachPose` retrained under D10, nominal and DR, on SCC. *Blocks P4 and P5.*
+      - The sim already ramps on the dashboard's caps (`actuator.session_caps`), but targets move every 4–7 s
+        (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
+      - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
+      - Film the DR policy for the presentation's fallback (`simgap.sim.video`).
+- [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
+      delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
+      *Blocks P5.*
+- [ ] P4 The live policy loop on the real arm (D12): read the encoders, ask the policy for the next targets, send them.
+      *Blocks P5.*
+      - Before anything moves, it runs the same policy on the same targets in sim and checks every pose of that
+        preview: the table, self-contact, the torque (`simgap.record.safety`).
+      - On the arm, it stops (0xF7 to every board) if any joint gets more than 10° from the preview, on top of the live
+        guard (`simgap.record.guard`).
+      - Targets stay inside the dashboard's Min / Max, at its speed and ramp. It has a `--dry-run`, and stops every
+        motor on Ctrl+C, STOP or any exception.
+      - It logs in `docs/data.md`'s format, plus the policy's observations and actions, and every joint's zero, so each
+        run can feed a delta model and replay in sim.
+      - It is tried first on the simulated boards, end to end.
+- [ ] P5 Lab 1, this afternoon:
+      - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
+      - Rest, then a sync move.
+      - DR on the training targets (the delta models' data), and on the test targets (M1's result).
+      - Nominal on the test targets (M0).
+      - A sync move again at the end.
+
+      **Milestone 4.** The presentation shows it Dec 9.
+
+After the presentation:
+- [ ] P6 The delta action model fitted twice on P5's training runs: once on the encoder angles (M2) and once on
+      OptiTrack's (M3) (`docs/methods.md`). Use the `DeltaAction` env with PPO. The fallback is [3]'s one-step fit.
+      ASAP needed about 100 clips for 4 joints, so if six joints are too many for the data, fit Δ on the joints with
+      the largest gap (the shoulder and elbow).
+- [ ] P7 DR fine-tuned in sim with each frozen Δ. Each run resumes from P2's DR policy. **Milestone 5** (Dec 12).
+- [ ] P8 Lab 2: M0, M1, M2 and M3 on the test targets, each 3 times, scored by OptiTrack.
+- [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
+      tip position and orientation errors, per-joint tracking against the sim preview, and E1's gap split.
+      **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them
+      (`trial_charts`, branch `analysis/every-joint-figures`) was never committed, and only its PNGs survive in
+      `runs/presentation/`.
+- [ ] P10 Report (`report/`): sections filled, `\todo{}`s gone, figures from P9. **Milestone 8** (Dec 17).
 
 ### Week 1: Nov 17–22
 
@@ -164,7 +201,8 @@ lists what it blocks.
 - [ ] R2 E0 on base_yaw. *Blocks M3's design and R3.*
       - Firmware version (0x40: V1.0.9 for auto-report), CAN id, reduction, sign.
       - Round-trip time and polling rate, for 1 and 3 motors. Also the driver's auto-report mode (0x01) and 1 Mbit/s.
-      - 0xF6 speed-mode step responses at acc = 0, to identify the speed loop's α for reality shaping.
+      - ~~0xF6 speed-mode step responses at acc = 0, to identify the speed loop's α for reality shaping.~~ Dropped
+        with reality shaping, Dec 8; acc = 0 also breaks D10.
       - The MKS settings in use, recorded.
 - [ ] R3 `simgap.record`: an encoder + command logger writing `docs/data.md`'s format, on base_yaw, with no
       OptiTrack yet. First encoder-only E1 trials (steps, sinusoids).
@@ -210,7 +248,7 @@ lists what it blocks.
       - Start the env on recorded encoder-only trials from R3 before OptiTrack data exists.
 - [ ] M3 Reality shaping on base_yaw, adaptation (a): the host outer loop over 0xF6 speed mode, with α taken from R2's
       identification. Test on the [3] sinusoid against the reference model's output. Fallback (b) is feedforward-only
-      over 0xF5. **Milestone 6 (base_yaw)**.
+      over 0xF5. **Milestone 6 (base_yaw)**. **Dropped Dec 8** (the user: time).
 - [ ] S5 Reach3 policy retrained with D1 settled, and every policy retrained under the dashboard's speeds and ramps (D10, Dec 7). Sim-to-sim check: a policy trained on nominal, tested on a perturbed
       sim (sanity for DR ranges).
 
@@ -222,7 +260,7 @@ lists what it blocks.
 - [ ] M4 Reach on hardware:
       - M0/M1 (**Milestone 4**, Dec 3)
       - reach training rollouts → delta models → M2/M3 (**Milestone 5**, Dec 4)
-      - M4 with reality shaping on all three joints (**Milestone 6**, Dec 4)
+      - ~~M4 with reality shaping on all three joints (**Milestone 6**, Dec 4)~~ Dropped Dec 8.
 - [ ] A2 Full comparison: every table and figure regenerated from raw data by one script. **Milestone 7** (Dec 6).
 
 ### The wrist and gripper (Could; D1 revised Nov 17)
@@ -283,7 +321,7 @@ lists what it blocks.
 ### Final: Dec 7–10
 
 - [ ] A3 Report (`report/`): sections filled, `\todo{}`s gone, figures from A2. Presentation slides.
-      **Milestone 8** (Dec 10).
+      Superseded by P10 (report Dec 17); the presentation is Dec 9.
 - [ ] A4 Upstream, as PRs to robotic-arm: the CAN ids, signs and limits measured in E0 (R2, R4, R5) into `config.py`,
       plus any reduction E0 contradicts.
 
@@ -293,14 +331,16 @@ lists what it blocks.
 |---|---|---|---|
 | D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.48 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.6 N·m peak, with its 50 g tip plate) stays buildable for comparison. | ~~Nov 20~~ done |
 | D2 | Where the shared raw data lives | SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder | first recording (R3) |
-| D3 | Final report and presentation requirements: length, format, presentation date and length | Get them from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | Nov 20 |
+| D3 | Final report and presentation requirements: length, format, presentation date and length | **Dates known Dec 5:** the presentation is Dec 9 and the report is due Dec 17. Length and format still come from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | ~~Nov 20~~ dates done |
 | D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
-| D5 | OptiTrack session dates | Two in week 2 (base_yaw: Nov 23 or 24, and Nov 28 or 29) and two in week 3 (Dec 1–2 for shoulder and elbow E1, Dec 3–4 for reaching) | Nov 19 |
+| D5 | OptiTrack session dates | **Decided Dec 5: no booking.** OptiTrack is available on demand, so sessions are short and many: Lab 1 on Dec 8 (P5) and Lab 2 after the fine-tuning (P8). | ~~Nov 19~~ done |
 | D6 | Where the marker-mount CAD lives | **Decided Dec 6: no mount CAD.** The balls are glued straight onto the links, so they are part of the arm: their spots live in robotic-arm, `cad/robot/markers.json` beside the URDF, which its dashboard's Twin draws, and this repo reads it through the submodule. This repo keeps only the Motive side: the body names and topics in `configs/mocap.toml`. Replaces the proposal to keep mount CAD here under `hardware/marker_mounts/`. | ~~O1~~ done |
 | D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: the reflash only. Since R0 the package takes the interface as a parameter, and its launcher skips the serial-port search under `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
 | D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |
 | D10 | How fast and where the real arm may move | **Decided Dec 7 (the user's call): the dashboard's saved settings, nothing else.** "No joint should move faster than the speeds saved in dashboard", "ramps should be exactly from the dashboard as well": every move at the saved normal speed (15 °/s, under the 50 °/s Speed limit, down to a whole motor RPM) with the saved board ramp (acc 1: 78 °/s² at base_yaw, 22 at the shoulder, 21 at the elbow), inside the saved Min / Max. The sim uses the same caps (`actuator.session_caps`). Replaces the repo's own 60 °/s / 200 °/s² caps and its safe box: every pose of a run is checked in sim instead, since the saved limits reach the table. Consequences: [3]'s 20° / 2.5 s test sinusoid is out of reach (E1's is 10° / 6 s), and every policy is retrained (S5). Open: base_yaw's dashboard smoothing is an S-curve, which the motor package cannot send; runs here use its saved board ramp, acc 1. | ~~Dec 7~~ done |
+| D11 | The task and the comparison | **Decided Dec 8 (the user's call).** The 6-joint pose reach (`ArmReachPose`, gripper held) is the one task. The test compares nominal (M0), DR (M1), DR + a delta model fitted on encoder data (M2) and DR + one fitted on OptiTrack data (M3), on held-out test targets. **Reality shaping (M4) is dropped** for time; its identification at acc 0 would also break D10. Consequence: wrist_roll's direction must be fixed first (P1), and H2 is judged on M2 and M3 alone. | ~~Dec 8~~ done |
+| D12 | How a policy runs on the real arm | **Decided Dec 8 (the user's call): a live policy loop** that reads the encoders and sends the policy's next targets, rather than replaying its sim commands. Its exact path is not known ahead, so before anything moves it runs the same policy on the same targets in sim and checks every pose of that preview. On the arm it stops if any joint gets more than 10° from the preview, on top of the live guard. The same runs are M1's test and the delta models' data. | ~~Dec 8~~ done |
 
 ## Risks
 
@@ -309,12 +349,14 @@ lists what it blocks.
 | Shoulder or elbow later than ~Dec 1 | No hardware reaching | Single-joint results are the floor (priority order). Reaching stays sim-only plus whatever joints exist. |
 | Shoulder torque short of the load | Stalls, lost steps, unsafe | D1 kept the full arm, so the arm stays where `actuator.holdable` allows (20 % torque headroom) and the safe box sits inside that. The stepper's closed loop reports a shaft error (0x39), so log it. If E0 shows less torque than estimated, the truncated arm is the fallback. |
 | Driver fixes found during bring-up live in robotic-arm (D9) | Each is a robotic-arm PR plus a pin bump, which slows R2, R4 and R5 | R0 lands the V1.0.9 commands before E0. A fix is tested by checking its branch out in the submodule, and the pin is committed only at a merged commit on robotic-arm's `main`. |
-| CAN polling too slow for a feedback loop | Reality shaping's feedback runs slow | Measure in R2 first. Fall back to feedforward-only shaping on top of the driver's internal loop, and report it as a limitation. |
+| CAN polling too slow for the live policy loop (D12) | The policy acts on stale angles | The boards ramp each target at 15 °/s, so a slower loop still moves smoothly. P4 measures the loop rate on the arm first. If too slow, the policy runs at a lower control rate and is fine-tuned in sim at that rate. |
+| Too little data for a 6-joint delta model | Δ overfits or learns nothing | ASAP needed about 100 clips for 4 joints. Fit Δ on the shoulder and elbow only, where the gap is largest, or use [3]'s one-step fit (P6). |
+| wrist_roll's fix (P1) is late | No 6-joint run on the arm | P1 comes first today. If it's not merged, the presentation shows the DR policy in sim (P2). |
 | OptiTrack precision vs ±0.38° backlash | H1 unresolvable on small effects | Wide marker baselines. Measure the noise floor at rest each session. Large-amplitude reversals. |
 | Lab time scarce | Few OptiTrack sessions | Encoder-only work between sessions. The logger is tested against a fake NatNet stream. Each session runs a fixed script. |
 | Playground 1.0.1 is days old (Nov 6), with a new `reaf` task API and our use of its private `_src` registry | A framework bug costs days | Pinned exactly. SO-101's pick-cube is the template. S3 and S4 trained the arm's envs on it, on the desktop CPU and on SCC GPUs. Fallback is 0.2.0 from `rss2025/uv.lock`, which changes only `src/simgap/sim/`. |
 | Self-contact between link meshes | Spurious motion in sim | Collisions off (seen in the spike). Joint limits and the safe box keep the arm clear. |
 | ASAP's code is humanoid IsaacGym/PyTorch, and its log-to-motion script was never released | Porting cost | Reimplement only the core (the `DeltaAction` env plus a frozen-Δ wrapper) in Playground. `docs/methods.md` has the details. |
-| The MKS driver has no current command, which [3] relies on | Reality shaping only partly replicable | Adaptation (a) over speed mode, fallback (b). The losses (no disturbance observer, a lower rate) are reported as limitations. |
+| The MKS driver has no current command, which [3] relies on | Reality shaping only partly replicable | Moot since Dec 8: reality shaping is dropped (D11). |
 | SCC queue waits | Slow iteration | Single-joint envs train on the desktop CPU. Small networks, short runs on SCC. |
 | Driving the wrist and gripper on the real arm (D1 revised) | Twice the bus traffic. A new gripper driver. Mocap mounts for the wrist. | Could tier, after the DRIVEN joints. The single-joint protocols carry over unchanged. Until R5 is done, real runs hold the wrist still with its powered motors, and the gripper is left alone until R6. |

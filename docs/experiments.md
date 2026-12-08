@@ -103,35 +103,38 @@ Outputs: the `e_total` / `e_motor` / `e_drive` table per joint and trajectory, a
 
 ## E2: closing the gap (Q3, Q4, H2, H3)
 
-The same comparison runs twice: **single-joint tracking** (the E1 test trajectories) and **3-DOF reaching**.
+The comparison runs on one task, the **6-joint pose reach** (`ArmReachPose`: the tip to a target position and
+orientation, the gripper held). The user decided this on Dec 8 (`PLAN.md` D11). Each policy runs on the arm through a
+live policy loop (D12).
 
 | # | method | needs real data? |
 |---|---|---|
 | M0 | nominal policy / nominal joint controller (driver's own position mode) | no |
 | M1 | domain randomization | no |
-| M2 | M1 + delta action model fitted on **encoder** data | yes (E1 + reach training rollouts) |
+| M2 | M1 + delta action model fitted on **encoder** data | yes (the DR policy's runs on the training targets) |
 | M3 | M1 + delta action model fitted on **OptiTrack** data | yes (the same rollouts) |
-| M4 | M1 policy with **actuator reality shaping** on each joint | yes (per-joint identification) |
+| ~~M4~~ | ~~M1 policy with actuator reality shaping on each joint~~ **Dropped Dec 8** for time (D11) | |
 
 M2 and M3 are fitted on the **same** recorded rollouts, differing only in which angle they treat as the real state.
 That isolates the sensor, which is what H3 is about.
 
-**Reaching.** Targets are drawn where the sim check passes (E0 step 5). The training targets (used to record the rollouts the delta models
+**Reaching.** Targets are pose targets, drawn where the sim check passes (E0 step 5). The training targets (used to record the rollouts the delta models
 fit) and the 10 held-out **test targets** are disjoint, fixed in config before recording. Each method runs each test
 target 3 times.
 
 Metrics:
-- **final tip position error**, mm, from OptiTrack: the `tip` rigid body near `tool0`, since the full arm is mounted
-  (`PLAN.md` D1, `docs/mocap.md`)
+- **final tip position error**, mm, and **final tip orientation error**, degrees, from OptiTrack: the `tip` rigid
+  body near `tool0`, since the full arm is mounted (`PLAN.md` D1, `docs/mocap.md`)
 - **per-joint tracking error** against the policy's simulated rollout, from OptiTrack
 - **minutes of real-robot data** each method consumed
 - for completeness, the same errors from the encoders, which shows how the arm's own sensors would have judged each
   method
 
-**Single-joint tracking.** The same metrics as [3]: mean ± std of |Δθ| and |Δθ̇| against the reference model's output
-`F·r` (`docs/methods.md`), on E1's test sinusoid (10°, 6 s: [3]'s 20°, 2.5 s is past the dashboard's ramps).
+**Single-joint tracking.** Not run since Dec 8 (D11). It would use the same metrics as [3]: mean ± std of |Δθ| and
+|Δθ̇| against the reference model's output `F·r` (`docs/methods.md`), on E1's test sinusoid (10°, 6 s: [3]'s 20°,
+2.5 s is past the dashboard's ramps).
 
-**H2 holds** if M2 or M3, and M4, beat M1 on test-set error. **H3 holds** if M3 beats M2 by a clear margin.
+**H2 holds** if M2 or M3 beats M1 on test-set error (M4 dropped). **H3 holds** if M3 beats M2 by a clear margin.
 
 ## Safety, every session
 
