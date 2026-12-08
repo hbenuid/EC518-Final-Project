@@ -13,8 +13,8 @@ moves, change it here and say why in the commit.
 - **OptiTrack** is on demand, with no booking. 19 balls sit on four bodies (robotic-arm `6d5fb21`). The Dec 7 session
   recorded the all-joints set (20 trials) and the every-joint hops (10) in `data/2026-12-07_e1`, but no rest, sweeps or
   sync move. The shoulder and elbow read 5–6° off OptiTrack, a constant offset the encoders cannot see (O7).
-- **wrist_roll turns the wrong way.** OptiTrack sees it turn against its encoder in every Dec 7 hop, and the
-  dashboard's Twin turns opposite to the real gripper (the user, Dec 8). The fix belongs to robotic-arm (P1).
+- **wrist_roll turned the wrong way** (OptiTrack against its encoder in every Dec 7 hop, and the Twin against the real
+  gripper). Fixed Dec 8 in robotic-arm and pinned at `d8bd05e` (P1). Re-home wrist_roll before the next run.
 - **Every policy predates D10.** They were trained Nov 17–18 on the repo's old 60 °/s caps, so they are retrained
   (P2).
 - **Decided Dec 8** (the user):
@@ -66,10 +66,19 @@ lists what it blocks.
 superseded by a P task unless a P task points to it.
 
 Today, Dec 8, for the presentation:
-- [ ] P1 wrist_roll's direction fixed in robotic-arm: the Twin turns opposite to the real gripper (the user, Dec 8),
+- [x] P1 wrist_roll's direction fixed in robotic-arm: the Twin turns opposite to the real gripper (the user, Dec 8),
       and OptiTrack sees it turn against its encoder. Check the reduction while there: OptiTrack saw about 0.83× the
       encoder's motion. Fixed in a robotic-arm session (a branch, a PR the user merges), then the pin is bumped here.
       Then remove the charts' wrist_roll sign flip. *Blocks P2 and P5.*
+      Done Dec 8, pinned at robotic-arm `d8bd05e`, arm.urdf unchanged, so the sim and its policies are too:
+      - #225: `urdf_direction` −1 in `arm_settings.json`, so the Twin turns with the real gripper.
+      - #226 (the user's call): the joint's sign −1 in `config.py`, so + turns the gripper the other way. Its saved
+        angles were renamed with it: `home_deg` −1.1 and `urdf_direction` back to +1, at offset 178.9. A physical pose
+        keeps its URDF angle, but its arm angle changes sign, so the Dec 7 recordings' joint map has the old sign. The
+        user re-homes wrist_roll before the next run.
+      - The reduction stays 2.0 (40T/20T). The 0.83 spread (−0.65 to −0.92 by trial) varies too much for a belt
+        ratio, so it most likely comes from fitting wrist_pitch and wrist_roll together while all six joints hop.
+      - No chart script carries the sign flip any more (P9).
 - [ ] P2 `ArmReachPose` retrained under D10, nominal and DR, on SCC. *Blocks P4 and P5.*
       - The sim already ramps on the dashboard's caps (`actuator.session_caps`), but targets move every 4–7 s
         (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
