@@ -21,9 +21,9 @@ to `markers.json` goes to robotic-arm as its own PR, then comes in with a pin bu
 | rigid body (Motive name) | on link | balls | measures |
 |---|---|---|---|
 | `arm_base` | `base_link` | B1–B5, 19 mm | the robot's base frame in the mocap frame; it should not move (a check that the clamp holds) |
-| `arm_upper_arm` | `upper_arm_link` | U1–U3, 14 mm | base_yaw and shoulder_pitch, relative to `base` |
-| `arm_forearm` | `forearm_link` | F1–F3, 14 mm | elbow_pitch, relative to `upper_arm` (and forearm_roll, once it is driven) |
-| `arm_tip` | `wrist_roll_link`, the gripper's body, not its jaws | G1–G3, 14 mm | `tool0`'s position, for the reach error (and the wrist joints, once driven) |
+| `arm_upper_arm` | `upper_arm_link` | U1–U6, 14 mm | base_yaw and shoulder_pitch, relative to `base` |
+| `arm_forearm` | `forearm_link` | F1–F4, 14 mm | elbow_pitch, relative to `upper_arm` (and forearm_roll, once it is driven) |
+| `arm_tip` | `wrist_roll_link`, the gripper's body, not its jaws | G1–G4, 14 mm | `tool0`'s position, for the reach error (and the wrist joints, once driven) |
 
 There is no body on `shoulder_link` or on `elbow_link`:
 - base_yaw's axis is perpendicular to shoulder_pitch's, so base → upper arm splits into both angles once both axes
@@ -39,21 +39,27 @@ How the spots were checked:
   (Kabsch) of the balls onto the relabelled balls: a small RMS means Motive can lock onto the wrong labels. B1–B4
   alone came within 2 mm of themselves under a 180° turn (B1↔B4, B2↔B3), so B5 went onto the motor mount's deck.
   With all five seen, the nearest relabelling misses by 43 mm. Hiding B5 brings the 2 mm case back. The base never
-  moves, so a flip shows as a jump in its logged pose and is rejected. With all balls seen: upper arm 14 mm,
-  forearm 9 mm, tip 15 mm. The closest triangles of two different bodies differ by ≥ 11.5 mm.
-- **Three-ball bodies drop out when a ball is hidden.** The upper arm, forearm and tip lose tracking for those frames.
-  That is a gap in the log, not a wrong pose. A fourth ball off the plane of the three would close it. The logger's
-  check reports each body's longest gap.
+  moves, so a flip shows as a jump in its logged pose and is rejected. With all balls seen: upper arm 27 mm,
+  forearm 25 mm, tip 10 mm (14, 9 and 15 mm with the first three balls each). Between bodies, three balls can nearly
+  match three of another body's: F1–F3 and U2–U4 differ by at most 4 mm in each side (11.5 mm before U4). Each whole
+  body's pattern stays ≥ 12.8 mm RMS from any as many balls of another, closest the tip's four as U1, U3, U4, U6.
+- **A spare ball on every body.** A three-ball body loses tracking whenever one ball is hidden: a gap in the log, not
+  a wrong pose. So every body has more: the base five, the upper arm six, the forearm and the tip four each. The
+  logger's check reports each body's longest gap.
 - **A wide baseline.** Angular noise is roughly marker noise divided by baseline: 0.1 mm over 100 mm is about 0.06°.
   The effect H1 looks for at the shoulder is about ±0.38° of designed backlash (`docs/hardware.md`). Outermost
-  balls: base 220 mm, upper arm 145 mm, forearm 149 mm, tip 97 mm.
+  balls: base 220 mm, upper arm 160 mm, forearm 149 mm, tip 97 mm.
 - **On the right link.** Some parts sit on one link but turn with the next: the cycloidal drive's shell ring and
   housing bolts (`upper_arm_link`, not `shoulder_link`), the elbow's 90T and its screws (`elbow_link`), the roll pulley
   (`forearm_link`), and the jaws.
 - **Clear of the arm**, checked in CAD over each joint's range. Closest in E1: B4, about 6 mm from the turret's
   `j1_motor_leg` at its nearest over a full base_yaw turn; U2, about 12 mm from the elbow's 90T; U3, about 14 mm from
   `j1_coupler`. Once forearm_roll is driven (R5), F2 comes within about 1.5 mm of the roll belt idler's screw at URDF
-  +26° to +50°, and F3 within 1–2.5 mm of `elbow_link` at +158° to +166°: re-check before driving it.
+  +26° to +50°, and F3 within 1–2.5 mm of `elbow_link` at +158° to +166°: re-check before driving it. The Dec 7
+  balls, over the dashboard's saved ranges (robotic-arm's check): U6 clears `shoulder_link` by ≥ 22.7 mm, F4 the
+  wrist by ≥ 7.7 mm. G4, on the gripper cage's bottom lip, stands in the path of the wrist_roll home fin, which is not
+  on the arm yet: up to 3.5 mm into it from about +39° to +102° of the arm's angle. Before the fin goes on, G4 moves
+  or wrist_roll's range stays out of that zone (robotic-arm `cad/docs/open_issues.md`).
 
 ## Joint angles from poses
 
@@ -143,6 +149,10 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   was re-made from all five: it fits `markers.json` at 3.8 mm RMS (U2 1.4, U1 2.9, U4 2.4, U3 4.3, U5 6.0 mm; the next
   labelling 16.8 mm), registered as `runs/mocap/2026-12-07_natnet5`. All four bodies then streamed at 120 Hz at the
   preset. U5 sits 6 mm from its photo estimate, past its ±5 mm: a correction to its spot is a robotic-arm PR.
+- **A fourth ball on the forearm and the tip, Dec 7.** Three more balls were glued on: U6 on the upper arm's top
+  strip, F4 on the forearm's side strip, G4 on the gripper cage (robotic-arm, pinned at `6d5fb21`). Motive's bodies
+  are re-made from all their balls, then re-registered: `register --natnet` refuses a body whose Motive ball count
+  differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5` predates the new balls.
 - **The encoders against OptiTrack before every run.** The recording window refuses to move the arm unless every
   joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the three driven joints among
   them: a motor power cut restarts the boards' counts without the homing check noticing (`docs/robotic_arm.md`).

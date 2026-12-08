@@ -182,7 +182,8 @@ lists what it blocks.
       printed mounts (D6). Their spots are in robotic-arm `cad/robot/markers.json`, checked for pattern symmetry and
       clearance (`docs/mocap.md`). A 4th ball on each 3-ball body is optional, if the lab check shows long gaps. Dec 7: the upper arm dropped out
       at the preset, so it got two more balls, U4 and U5 (robotic-arm #223, pinned `29451b2`; five-ball body
-      registered at 3.8 mm RMS, `docs/mocap.md`).
+      registered at 3.8 mm RMS, `docs/mocap.md`). Later Dec 7: U6, F4 and G4 (robotic-arm, pinned `6d5fb21`), a spare
+      ball on every body; Motive's bodies to re-make from all their balls and re-register.
 - [ ] O2 `simgap.mocap`: a NatNet client that logs to the same clock. Tested against Motive's playback or a
       recorded take before lab time is spent.
 - [ ] O3 Book the OptiTrack sessions for weeks 2 and 3 (D5).
