@@ -153,9 +153,10 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   strip, F4 on the forearm's side strip, G4 on the gripper cage (robotic-arm, pinned at `6d5fb21`). Motive's bodies
   are re-made from all their balls, then re-registered: `register --natnet` refuses a body whose Motive ball count
   differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5` predates the new balls.
-- **The encoders against OptiTrack before every run.** The recording window refuses to move the arm unless every
-  joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the three driven joints among
-  them: a motor power cut restarts the boards' counts without the homing check noticing (`docs/robotic_arm.md`).
+- **The encoders against OptiTrack before every run.** The recording windows (E1's and the policy loop's) refuse to
+  move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
+  three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing
+  (`docs/robotic_arm.md`).
   After re-homing, Dec 7 at the preset, with the five-ball upper arm (OptiTrack minus the dashboard): base_yaw −1.9°,
   shoulder −3.4°, elbow −0.4°, forearm_roll +2.0°, wrist_pitch −0.7°, wrist_roll −10.1°.
 - **The live guard, during every run** (`simgap.record.guard`, the user's ask, Dec 7): ten times a second the window
@@ -174,9 +175,10 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 3. **Noise floor**: 30 s with everything still, giving the per-body position and angle σ.
 4. Axis-fit sweeps for every assembled joint.
 5. Sync move (`docs/data.md`).
-6. The experiments, from the recording window (`uv run python -m simgap.record.app`, robotic-arm's dashboard closed):
-   it previews each run in sim, then runs and records it, showing the arm as the encoders and OptiTrack see it and
-   saving a video of each trial.
+6. The experiments, robotic-arm's dashboard closed. E1 from the recording window
+   (`uv run python -m simgap.record.app`): it previews each run in sim, then runs and records it, showing the arm as
+   the encoders and OptiTrack see it and saving a video of each trial. E2 from the policy loop's window
+   (`uv run python -m simgap.record.policy_app`), which shows the sim preview's arm beside those two.
 7. Sync move again at the end.
 
 ## Streaming (MQTT, the RASTIC lab)
@@ -192,7 +194,8 @@ are in `configs/mocap.toml`; the bodies carry an `arm_` prefix in Motive because
 
 `simgap.mocap.logger` subscribes with paho-mqtt (the `robot` extra), stamps each message with `time.time_ns()` as it
 arrives, the clock the encoders use (`docs/data.md`), and keeps the raw payload beside the parsed pose, so the metadata
-is not lost. `simgap.record.e1` records the poses that arrive during each trial into its `mocap.npz`.
+is not lost. `simgap.record.e1` and `simgap.record.policy` record the poses that arrive during each trial into its
+`mocap.npz`.
 
 **At the lab, first:** `uv run python -m simgap.mocap.logger` listens for 5 s and prints, per body, whether it
 streams, its rate, its longest gap and how still it reads. A body that prints NOTHING is not defined, or not named as
