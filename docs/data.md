@@ -37,7 +37,8 @@ data/                                   git-ignored; the shared copy lives where
 Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
 `e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`) and `e1_every_<motion>_<rep>` for the
 every-joint set, the wrist included (`e1_every_wander-s3_r2`). A policy run on the pose reach (E2) is one trial,
-`e2_pose_<method>_<split>_<rep>` (`e2_pose_dr_test_r2`), its targets in meta.json with each one's start and end; a
+`e2_pose_<method>_<run>_<rep>` (`e2_pose_dr_test-04_r2`, `e2_pose_dr_train-3_r1`: the run of
+`configs/pose_targets.toml`), its targets in meta.json with each one's start and end; a
 run that was stopped keeps what it recorded as `<trial>_stopped`. E2's meta.json holds every joint's zero, the held
 ones' too. A dry run (simulated boards) records into `<session>_dry`.
 

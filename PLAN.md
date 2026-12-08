@@ -96,6 +96,15 @@ Today, Dec 8, for the presentation:
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
+
+      Dec 8, written: `configs/pose_targets.toml`, by `simgap.record.pose_targets` (seed 1). The user's choices: 10 test
+      and 30 training targets, spread over the whole safe range; each test target a run of its own from the preset
+      (`test-01` ... `test-10`), the training targets five to a run (`train-1` ... `train-6`). Of 400 fresh draws of the
+      task's target rule, 375 stay clear with 10° of slack. Test targets are at least 23 cm apart (orientation at
+      10 cm per rad), every training target at least 10 cm from every test target, tips 33–66 cm from the base.
+      Previewed with `posedash_dr_s2`: from the preset (82 % of the shoulder's torque), its way back to the preset
+      peaks at 84–86 %, past the 83 % E1 allows. The user's call: a policy run may go 4 % over its start's load
+      (86.4 % from the preset), the whole run, since those poses are up to 70° from the preset on some joint.
 - [ ] P4 The live policy loop on the real arm (D12): read the encoders, ask the policy for the next targets, send them.
       *Blocks P5.*
       - Before anything moves, it runs the same policy on the same targets in sim and checks every pose of that
