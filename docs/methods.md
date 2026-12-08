@@ -132,6 +132,9 @@ single-joint models. The reach models use the reach training rollouts plus the E
 
 ## M4: actuator reality shaping [3]
 
+**Dropped Dec 8, for time** (`PLAN.md` D11). Its identification also needed speed-mode steps at acc 0, which the
+dashboard-ramp rule (D10) rules out. What follows is the design as it stood, kept for the report's discussion.
+
 **What [3] does.**
 - A two-degree-of-freedom controller per joint: `u = (F/P̂)·r + K·e`, with `e = F·r − y` (Eq. 4). F is the
   **reference model**, the sim joint's response above. P̂ is a nominal model of the real actuator. K is a PID.
