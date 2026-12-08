@@ -83,7 +83,7 @@ Today, Dec 8, for the presentation:
       - The reduction stays 2.0 (40T/20T). The 0.83 spread (−0.65 to −0.92 by trial) varies too much for a belt
         ratio, so it most likely comes from fitting wrist_pitch and wrist_roll together while all six joints hop.
       - No chart script carries the sign flip any more (P9).
-- [ ] P2 `ArmReachPose` retrained under D10, nominal and DR, on SCC. *Blocks P4 and P5.*
+- [x] P2 `ArmReachPose` retrained under D10, nominal and DR, on SCC. *Blocks P4 and P5.*
       - The sim already ramps on the dashboard's caps (`actuator.session_caps`), but targets move every 4–7 s
         (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
       - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
@@ -104,8 +104,21 @@ Today, Dec 8, for the presentation:
       | **v4b** | dead zone, 10 decisions a second | **30 mm** | **4.1°** | **3.1 °/s** |
 
       The old policy cannot resume: the URDF flipped three joints' axes on Dec 5–6, and on today's model it misses by
-      60 cm, so every run trains from scratch. v4b's nominal runs (`posedash_v4b_s{0,1,2}`) were started on SCC on
-      Dec 8 for the M0 baseline.
+      60 cm, so every run trains from scratch.
+
+      Done Dec 8: the user picked the best of each by the same measures, calm first. **DR (M1):
+      `runs/posedash_v4b_dr_s0/model_799.pt`. Nominal (M0): `runs/posedash_v4b_s2/model_799.pt`** (`ArmReachPoseDash10`,
+      800 iterations). Medians of the settled distance, angle and joint speed, 128 worlds, 14 s holds:
+      | v4b policy | in the nominal sim | in randomized sims |
+      |---|---|---|
+      | **DR, seed 0** | **31 mm, 4.6°, 2.0 °/s** | **30 mm, 4.1°, 3.1 °/s** |
+      | DR, seed 1 | 33 mm, 4.5°, 3.3 °/s | 34 mm, 3.9°, 3.8 °/s |
+      | DR, seed 2 | 39 mm, 4.2°, 4.8 °/s | 38 mm, 3.9°, 4.7 °/s |
+      | nominal, seed 0 | 34 mm, 3.5°, 2.8 °/s | 37 mm, 3.6°, 4.5 °/s |
+      | nominal, seed 1 | 34 mm, 3.9°, 4.1 °/s | 37 mm, 3.8°, 3.9 °/s |
+      | **nominal, seed 2** | **31 mm, 4.7°, 1.7 °/s** | **30 mm, 4.4°, 2.3 °/s** |
+
+      In sim the two picks are level, so DR shows no advantage there: what it buys, if anything, shows on the arm (P8).
 - [x] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
