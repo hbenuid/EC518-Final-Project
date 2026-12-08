@@ -16,8 +16,10 @@ the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
   target. Drag the timeline, click a target in the list, or Play (space) at the speed chosen.
 - **Run on arm and record**: close robotic-arm's dashboard first (one program on the CAN adapter). The window
   connects, reads where the arm stands, checks the encoders against OptiTrack, previews and checks the run again from
-  there, and asks before anything moves. Then the view shows three arms: **blue, the encoders; orange, OptiTrack;
-  green, the sim preview** at the moment of its path the real arm is closest to (it may lag). The text gives every
+  there, and asks before anything moves. Then the view shows **orange, the arm as OptiTrack sees it; green, the sim
+  preview** at the moment of its path the real arm is closest to (it may lag); and, with "encoder arm" ticked, **blue,
+  the arm at its encoder angles**. Blue is hidden by default (the user's call, Dec 8: the encoders follow the sim within
+  1-2 deg, and no result uses them), but the policy and the stop still run on the encoders. The text gives every
   joint's angle from each, and how far the arm is from the preview's path: more than 10 deg on any joint stops the run.
 - **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
   arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
@@ -162,6 +164,8 @@ class PolicyApp(A.App):
         ttk.Checkbutton(top2, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
         self.dry = tk.BooleanVar(value=self.open_checkpoint is None)
         ttk.Checkbutton(top2, text="dry run (simulated arm)", variable=self.dry).pack(side="left", padx=4)
+        self.show_enc = tk.BooleanVar(value=False)   # the blue encoder arm: hidden by default (the user's call, Dec 8)
+        ttk.Checkbutton(top2, text="encoder arm", variable=self.show_enc).pack(side="left", padx=4)
         self.back = tk.BooleanVar(value=True)
         ttk.Checkbutton(top2, text="back to the start", variable=self.back).pack(side="left", padx=4)
         ttk.Label(top2, text="move only").pack(side="left", padx=(6, 0))
@@ -553,6 +557,8 @@ class PolicyApp(A.App):
             self.model.geom_rgba[self.mc_geoms] = self.mc_rgba
         else:
             self.show_arm(enc, None)
+        if not self.show_enc.get():
+            self.model.geom_rgba[self.enc_geoms] = (0, 0, 0, 0)   # hidden: only a display; the run still uses them
         row = self.preview_row
         stray = self.stray if row is not None else None
         self.show_sim(row, bad=stray is not None and stray.max() > 0.8 * P.TRACK_DEG)
@@ -563,7 +569,8 @@ class PolicyApp(A.App):
             mc = "" if v is None or j not in v.q_mocap else f"{V.arm_deg(j, v.q_mocap[j], self.urdf_map):9.1f}"
             lines.append(f"{j:15s} {enc.get(j, math.nan):8.1f} {mc:>9s} {sim.get(j, math.nan):8.1f} "
                          + ("" if stray is None else f"{stray[i]:8.1f}"))
-        head = "LIVE: blue = encoders, orange = OptiTrack, green = sim preview"
+        head = ("LIVE: orange = OptiTrack, green = sim preview" + (", blue = encoders" if self.show_enc.get() else
+                                                                     " (tick 'encoder arm' for the encoders' blue)"))
         progress = ""
         if prev is not None and row is not None:
             target = prev.targets[self.run_seg]
