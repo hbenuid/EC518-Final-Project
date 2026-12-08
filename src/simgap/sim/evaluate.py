@@ -81,7 +81,8 @@ def evaluate(env_id: str, checkpoint: str | Path, nworld: int = 256, hold: float
 
     torch.manual_seed(seed)
     episode = default_episode(env_id)
-    wrapped, ppo = runner(env_id, nworld, device, resample=(hold, hold), episode_seconds=episode)
+    policy_env, every = tasks.decide_every(env_id)  # a slower policy's actions, held over the POLICY_DT task's steps
+    wrapped, ppo = runner(policy_env, nworld, device, resample=(hold, hold), episode_seconds=episode)
     ppo.load(checkpoints.read_checkpoint(str(checkpoint)), map_location=device)
     policy = ppo.get_inference_policy(device=device)
 
@@ -104,7 +105,9 @@ def evaluate(env_id: str, checkpoint: str | Path, nworld: int = 256, hold: float
     obs, _ = wrapped.reset()
     with torch.inference_mode():
         for step in range(1, max(reads) + 1):
-            obs, _, _, _ = wrapped.step(policy(obs))
+            if (step - 1) % every == 0:
+                action = policy(obs)
+            obs, _, _, _ = wrapped.step(action)
             speeds.append(torch.rad2deg(sim.data.qvel[:, dofs].abs()).mean(-1).cpu().numpy())
             if step in reads:
                 speed.append(np.mean(speeds[-window:], axis=0))

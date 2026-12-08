@@ -94,7 +94,8 @@ def film(env_id: str, checkpoint: str | Path, *, seconds: float = 16.0, hold: fl
     from mujoco_playground._src.rl.rsl_rl import checkpoint as checkpoints
 
     torch.manual_seed(seed)
-    wrapped, ppo = evaluate.runner(env_id, 1, "cpu", resample=(hold, hold), episode_seconds=seconds + 1.0)
+    policy_env, every = tasks.decide_every(env_id)  # a slower policy's actions, held over the POLICY_DT task's steps
+    wrapped, ppo = evaluate.runner(policy_env, 1, "cpu", resample=(hold, hold), episode_seconds=seconds + 1.0)
     ppo.load(checkpoints.read_checkpoint(str(checkpoint)), map_location="cpu")
     policy = ppo.get_inference_policy(device="cpu")
     sim = wrapped.unwrapped.device_layer.sim
@@ -106,8 +107,10 @@ def film(env_id: str, checkpoint: str | Path, *, seconds: float = 16.0, hold: fl
     frames = []
     with mujoco.Renderer(model, height, width) as renderer, torch.inference_mode():
         obs, _ = wrapped.reset()
-        for _ in range(round(seconds * FPS)):
-            obs, _, _, _ = wrapped.step(policy(obs))
+        for step in range(round(seconds * FPS)):
+            if step % every == 0:
+                action = policy(obs)
+            obs, _, _, _ = wrapped.step(action)
             copy(sim.data, d)
             mujoco.mj_forward(model, d)
             renderer.update_scene(d, camera=cam)

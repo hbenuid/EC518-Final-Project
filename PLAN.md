@@ -87,15 +87,24 @@ Today, Dec 8, for the presentation:
         (`POSE_RESAMPLE`). At 15 °/s a 60° shoulder move takes about 4.7 s, so give each target time to be reached.
       - Give wrist_roll the arm's range and the real preset as its hold pose (R5).
       - Film the DR policy for the presentation's fallback (`simgap.sim.video`).
-      Dec 8, in progress: the env is `ArmReachPoseDash` (`docs/sim.md`), with the dashboard's limits, its preset as a
-      start, and holdable, clear targets held 10–14 s. Against wiggle, a first try (a low-pass on the targets and
-      two penalties) still chattered at 9–11 °/s, 3 cm from the target. So the action is now each joint's speed,
-      0 holding still, and P4's loop moves its target the same way. With a 10× stronger cost on moving near the
-      target (v2) it wiggled at 4.7 °/s but hovered 7 cm off, so that cost is back to −2 (v3: 40–43 mm, 5.6–6.9 °/s,
-      still too wiggly for the user). v4 adds a dead zone: a speed under a fifth of the dashboard's counts as 0, in
-      sim and in P4's loop. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
-      median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
-      misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
+      Dec 8, the DR policy is chosen (the user, after its video): **`runs/posedash_v4b_dr_s0/model_799.pt`**, in
+      `ArmReachPoseDash10-DR` (`docs/sim.md`). The dashboard's limits, its preset as a start, holdable and clear
+      targets held 10–14 s; each joint's speed as the action, under a dead zone of 0.2; the policy deciding 10 times
+      a second. In sim it settles a median 30 mm and 4.1° from its targets, and its joints move a median 3.1 °/s once
+      it arrives. The user ranks calm over precise: wiggle stresses the motors and joints. The way there, measured
+      the same way (settled distance, angle, joint speed):
+      | version | change | distance | angle | wiggle |
+      |---|---|---|---|---|
+      | old, Nov 18 (its own model) | | 15 mm | 9.6° | 14 °/s |
+      | v1 | targets through a low-pass, two penalties | 33 mm | 6.4° | 10.8 °/s |
+      | v2 | speed actions, still −20 | 71 mm | 3.2° | 4.7 °/s |
+      | v3 | still −2 | 40–43 mm | 4.3–4.8° | 5.6–6.9 °/s |
+      | v4a | dead zone 0.2 | 39 mm | 5.1° | 6.0 °/s |
+      | **v4b** | dead zone, 10 decisions a second | **30 mm** | **4.1°** | **3.1 °/s** |
+
+      The old policy cannot resume: the URDF flipped three joints' axes on Dec 5–6, and on today's model it misses by
+      60 cm, so every run trains from scratch. v4b's nominal runs (`posedash_v4b_s{0,1,2}`) were started on SCC on
+      Dec 8 for the M0 baseline.
 - [x] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
@@ -136,6 +145,12 @@ Today, Dec 8, for the presentation:
       simulated boards, an oscillating stand-in policy drifted 10° off the preview and was stopped), and the
       retrained DR policy. Merged Dec 8 with the dead zone (PR #28, main `3c00587`); the box stays open until the loop
       has run on the arm.
+      Then, for v4b (Dec 8): the loop asks the policy as often as its task did (`tasks.decide_every`, read from the
+      run's log: every 0.1 s for `ArmReachPoseDash10-DR`) and holds the action in between, in the preview and on the
+      arm. The way back is no longer the policy's (the user's call): after its targets, each joint goes back to the
+      preset one at a time, at the dashboard's speed and ramp, checked with E1's rule from where the preview ends and
+      again from where the arm stops. With v4b, all 16 runs of P3 pass the check, the way back included (7–26 s a
+      run); on simulated boards a test run takes about a minute, 3.8° off the preview at most.
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.

@@ -399,3 +399,10 @@ def test_still_near_target_costs_only_near_the_target():
     cost = tasks._still_near_target(f, qd="qd", pos_a="target", pos_b="tip", rot_a="target_rot", rot_b="tip_rot",
                                     sigma_pos=0.03, sigma_rot=0.3)
     assert cost[0] == pytest.approx(1.0) and cost[1] < 1e-6
+
+
+def test_the_slow_pose_dash_task_holds_each_action_five_steps_for_evaluation():
+    assert tasks.decide_every("ArmReachPoseDash10-DR") == ("ArmReachPoseDash-DR", 5)
+    assert tasks.decide_every("ArmReachPoseDash") == ("ArmReachPoseDash", 1)
+    cfg = tasks.pose_dash_env(bank_size=16, policy_dt=tasks.DASH_SLOW_DT)
+    assert cfg.sim.control_timestep == pytest.approx(0.1)

@@ -234,7 +234,8 @@ Built in S3 (`src/simgap/sim/tasks.py`, `components.py`, `train.py`):
 | `ArmJointTrack-<joint>`, `…-DR` | One joint follows a reference; the others hold `HOLD_POSE`. Used for every single-joint method comparison. | desktop CPU |
 | `ArmReach3`, `ArmReach3-DR` | The tip goes to a target that a holdable pose reaches. | SCC (desktop: smoke runs) |
 | `ArmReachPose`, `ArmReachPose-DR` | The tip goes to a target position **and orientation**, on the `all` arm: six joints driven, the gripper held. Sim only (PLAN.md S7). | SCC (desktop: smoke runs) |
-| `ArmReachPoseDash`, `…-DR` | `ArmReachPose` under the real arm's rules: the dashboard's limits, its preset as a start, safe targets, and less wiggle. The policy that runs on the arm (PLAN.md P2). | SCC (desktop: smoke runs) |
+| `ArmReachPoseDash`, `…-DR` | `ArmReachPose` under the real arm's rules: the dashboard's limits, its preset as a start, safe targets, and less wiggle (PLAN.md P2). | SCC (desktop: smoke runs) |
+| `ArmReachPoseDash10`, `…-DR` | The same, with the policy deciding 10 times a second. The policy that runs on the arm (`posedash_v4b_dr_s0`). | SCC (desktop: smoke runs) |
 | `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions. Not built yet. | desktop or SCC |
 
 `<joint>` is each controlled joint of the default variant: `base_yaw`, `shoulder_pitch`, `elbow_pitch`. The tracking
@@ -438,7 +439,14 @@ trains from scratch. What changes (`tasks.DASH_*`):
        arm alike. At −2 and no dead zone (`posedash_v3_*`, Dec 8) the three DR runs settled 40–43 mm and 4.3–4.8°
        from their targets, and still went back and forth at a median 5.6–6.9 °/s, reversing about 1.7 times a second.
        The driver's gentle ramp makes a small correction land late and overshoot. Under the dead zone a move is at
-       least a fifth of the dashboard's speed, and anything smaller holds still.
+       least a fifth of the dashboard's speed, and anything smaller holds still. Alone it did little: `v4a`, seed 2,
+       settled 39 mm and 5.1° off and wiggled at 6.0 °/s.
+    5. The policy decides 10 times a second (`ArmReachPoseDash10`, `tasks.DASH_SLOW_DT` = 0.1 s), so the ramp has
+       time to settle between decisions. `v4b`, seed 0 (`posedash_v4b_dr_s0`, 800 iterations: as much wall time as
+       3000 at 50 Hz, and more simulated time), settles a median 30 mm and 4.1° off (p90 69 mm, 9.6°) with a median
+       3.1 °/s of wiggle. The user chose it, after its video, as the DR policy for everything (Dec 8).
+       `tasks.decide_every` runs it in the 50 Hz task with each action held five steps, for `evaluate` and `video`:
+       the same physics, since the speed, the ramp and DR's delay all act per substep. P4's loop does the same.
 - `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
 
 **Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:

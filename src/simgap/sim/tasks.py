@@ -51,9 +51,9 @@ def controlled_joints(variant: str = C.DEFAULT_VARIANT) -> tuple[str, ...]:
     return tuple(m.joint(int(m.actuator_trnid[i, 0])).name for i in range(m.nu))
 
 
-def _sim() -> config.Sim:
+def _sim(control_timestep: float = C.POLICY_DT) -> config.Sim:
     return config.Sim(
-        control_timestep=C.POLICY_DT,
+        control_timestep=control_timestep,
         simulation_timestep=C.TIMESTEP,
         integrator=mujoco.mjtIntegrator.mjINT_IMPLICITFAST,
     )
@@ -505,6 +505,19 @@ DASH_START_SHARE = 0.5
 DASH_ACTION_RATE = -0.5
 STILL_WEIGHT = -2.0
 DASH_DEADZONE = 0.2
+# - ArmReachPoseDash10: the same task with the policy deciding every DASH_SLOW_DT instead of every POLICY_DT, so the
+#   driver's ramp has time to settle between decisions. Trained alongside ArmReachPoseDash to see which wiggles
+#   less (Dec 8). [DESIGN]
+DASH_SLOW_DT = 0.1
+
+
+def decide_every(env_id: str) -> tuple[str, int]:
+    """The POLICY_DT task an env id's policy runs in for evaluation and film, and how many of its steps each action
+    is held: ArmReachPoseDash10 is ArmReachPoseDash with every action held DASH_SLOW_DT. Held over its steps, an
+    action does what the slower task's one step does (the speed, the ramp and DR's delay all act per substep)."""
+    if env_id.startswith("ArmReachPoseDash10"):
+        return env_id.replace("ArmReachPoseDash10", "ArmReachPoseDash"), round(DASH_SLOW_DT / C.POLICY_DT)
+    return env_id, 1
 
 
 def dash_ranges() -> tuple[tuple[str, float, float], ...]:
@@ -682,7 +695,7 @@ def pose_env(
 def pose_dash_env(
     dr: bool = False, resample: tuple[float, float] = DASH_RESAMPLE, reward: str = POSE_REWARD,
     episode_seconds: float = DASH_EPISODE_SECONDS, bank_size: int = DASH_BANK_SIZE,
-    start_share: float = DASH_START_SHARE,
+    start_share: float = DASH_START_SHARE, policy_dt: float = C.POLICY_DT,
 ) -> config.Environment:
     """`pose_env` under the real arm's rules (PLAN.md P2), for the policy that runs on the arm.
 
@@ -692,12 +705,12 @@ def pose_dash_env(
     holds and episodes, start_share of episodes from the dashboard's preset, and the wiggle penalties.
     """
     return _pose_env(dr, resample, reward, episode_seconds, dashboard=True, bank_size=bank_size,
-                     start_share=start_share)
+                     start_share=start_share, policy_dt=policy_dt)
 
 
 def _pose_env(
     dr: bool, resample: tuple[float, float], reward: str, episode_seconds: float, *, dashboard: bool,
-    bank_size: int = DASH_BANK_SIZE, start_share: float = 0.0,
+    bank_size: int = DASH_BANK_SIZE, start_share: float = 0.0, policy_dt: float = C.POLICY_DT,
 ) -> config.Environment:
     joints = POSE_JOINTS
     n = len(joints)
@@ -768,6 +781,6 @@ def _pose_env(
         ),
         observation_adapter={"policy": config.ObsGroup(terms=observations, enable_noise=dr)},
         resetters=resetters,
-        sim=_sim(),
+        sim=_sim(policy_dt),
         episode_length_secs=episode_seconds,
     )

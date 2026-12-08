@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import mujoco
@@ -224,6 +224,53 @@ def _pose_text(pose: Mapping[str, float]) -> str:
     return ", ".join(f"{j} {pose.get(j, 0.0):.1f}" for j in C.DRIVEN)
 
 
+def _go(pose: dict[str, float], targets: Mapping[str, float], checker: Checker, load_cap: float, out: Checked,
+        orders: Iterable[Sequence[str]] | None = None) -> None:
+    """Moves of one joint at a time from `pose` to `targets`, in the first order whose every pose passes (else the
+    first order tried, its problems said), appended to `out`; `pose` ends at the targets. orders: the joint orders to
+    try, in turn (joints with nothing to do are left out); default: every permutation of `targets`."""
+    for j, d in targets.items():
+        if abs(pose[j] - d) <= MOVE_MIN_DEG:
+            pose[j] = d   # there already, within the encoder's rounding
+    targets = {j: d for j, d in targets.items() if pose[j] != d}
+    if not targets:
+        return
+    if orders is None:
+        orders = itertools.permutations(targets)
+    tried, seen = None, set()
+    for order in orders:
+        order = tuple(j for j in order if j in targets)
+        if order in seen or set(order) != set(targets):
+            continue
+        seen.add(order)
+        at, results = dict(pose), []
+        for j in order:
+            results.append(checker.sweep(at, j, at[j], targets[j], False, load_cap))
+            at[j] = targets[j]
+        if tried is None:
+            tried = (order, results)
+        if not any(r[0] for r in results):
+            tried = (order, results)
+            break
+    order, results = tried
+    for j, (problems, reading, share) in zip(order, results, strict=True):
+        out.steps.append(Move(j, dict(pose), targets[j]))
+        out.closest[len(out.steps) - 1], out.load[len(out.steps) - 1] = reading, share
+        out.problems += [f"{out.steps[-1].name}: {p}" for p in problems]
+        pose[j] = targets[j]
+
+
+def moves(start: Mapping[str, float], goal: Mapping[str, float], checker: Checker, load_cap: float,
+          orders: Iterable[Sequence[str]] | None = None) -> Checked:
+    """One-joint moves from `start` to `goal` (arm degrees; a joint not given at 0), checked as a route's moves into
+    position are: in the first of `orders` whose every pose passes. The policy loop comes back to where its run
+    started this way (simgap.record.policy)."""
+    pose = {j: float(start.get(j, 0.0)) for j in ARM_JOINTS}
+    out = Checked([])
+    _go(pose, {j: float(goal.get(j, 0.0)) for j in checker.sessions}, checker, load_cap, out, orders)
+    return out
+
+
 def route(trials: Sequence[Trial], start: Mapping[str, float], checker: Checker, back: bool = True) -> Checked:
     """The route that records `trials` from the arm standing at `start` (arm degrees; every arm joint not given at
     0), checked. Each trial's hold and start are reached by moves of one joint at a time, in the first order that
@@ -233,29 +280,7 @@ def route(trials: Sequence[Trial], start: Mapping[str, float], checker: Checker,
     out = Checked([])
 
     def go(targets: dict[str, float]) -> None:
-        for j, d in targets.items():
-            if abs(pose[j] - d) <= MOVE_MIN_DEG:
-                pose[j] = d   # there already, within the encoder's rounding
-        targets = {j: d for j, d in targets.items() if pose[j] != d}
-        if not targets:
-            return
-        tried = None
-        for order in itertools.permutations(targets):
-            at, results = dict(pose), []
-            for j in order:
-                results.append(checker.sweep(at, j, at[j], targets[j], False, load_cap))
-                at[j] = targets[j]
-            if tried is None:
-                tried = (order, results)
-            if not any(r[0] for r in results):
-                tried = (order, results)
-                break
-        order, results = tried
-        for j, (problems, reading, share) in zip(order, results, strict=True):
-            out.steps.append(Move(j, dict(pose), targets[j]))
-            out.closest[len(out.steps) - 1], out.load[len(out.steps) - 1] = reading, share
-            out.problems += [f"{out.steps[-1].name}: {p}" for p in problems]
-            pose[j] = targets[j]
+        _go(pose, targets, checker, load_cap, out)
 
     for trial in trials:
         traj = trial.trajectory

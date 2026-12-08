@@ -251,14 +251,40 @@ def test_the_check_refuses_a_pose_past_the_dashboards_limits(checker, monkeypatc
     assert not check.ok and any("outside the dashboard's limits" in p for p in check.problems)
 
 
-def test_the_way_back_is_the_last_target():
-    from robotic_arm.settings import load
+def test_a_policy_asks_as_often_as_its_task_did(tmp_path):
+    """v4b was trained in ArmReachPoseDash10-DR (its run's log says so): it is asked every 5th step, 0.1 s."""
+    run = tmp_path / "posedash_v4b_dr_s0"
+    run.mkdir()
+    (run / "model_799.pt").write_bytes(b"")
+    (tmp_path / "posedash_v4b_dr_s0.log").write_text("Job 1: simgap.sim.train --env=ArmReachPoseDash10-DR --seed=0\n")
+    assert P.trained_env(run / "model_799.pt") == "ArmReachPoseDash10-DR"
+    assert tasks.decide_every(P.trained_env(run / "model_799.pt"))[1] == 5
+    assert P.trained_env(None) == P.POLICY_ENV
 
-    start = P.to_urdf(load(), {j: 0.0 for j in P.JOINTS})
-    kin = P.Kinematics()
-    targets = P.with_back([kin.target("a", start + 0.1, split="test")], start, kin)
-    assert [t.name for t in targets] == ["a", "back"] and targets[-1].q == pytest.approx(start)
-    assert targets[-1].split == "test"
+
+class Counting:
+    """A stand-in policy that counts its calls and returns a new action each time, asked every `every` steps."""
+
+    def __init__(self, every: int):
+        self.every, self.calls, self.seen_last = every, 0, []
+
+    def __call__(self, obs):
+        self.seen_last.append(obs[-6:].copy())
+        self.calls += 1
+        return np.full(6, 0.5 if self.calls % 2 else -0.5)
+
+    def describe(self):
+        return {"checkpoint": None, "note": "test"}
+
+
+def test_the_preview_holds_each_action_until_the_next_decision():
+    start = actuator.preset(P.JOINTS)
+    policy = Counting(5)
+    prev = P.preview(policy, start, [P.Target("t", (0.2, 0.0, 0.3), (1.0, 0.0, 0.0, 0.0), 1.0)])
+    assert policy.calls == 10   # 50 steps, one decision every 5
+    assert (prev.action[1:6] == prev.action[1]).all() and (prev.action[6] != prev.action[5]).any()
+    assert policy.seen_last[0] == pytest.approx(np.zeros(6))   # last_action: the action held before
+    assert policy.seen_last[1] == pytest.approx(prev.action[1])
 
 
 # ---- on simulated boards ------------------------------------------------------------------------------------------
@@ -315,6 +341,52 @@ def test_a_dry_run_drives_the_preview_and_records_every_step(tmp_path, checker, 
         sent = cmd["target_counts"][cmd["joint"] == j]
         assert len(sent) == 0 or (cmd["acc"][cmd["joint"] == j] == s.acc).all()
     assert (trial / "preview.npz").exists() and (trial / "enc.npz").exists()
+
+
+def test_on_the_arm_the_policy_decides_every_tenth_of_a_second(tmp_path, checker, monkeypatch):
+    from robotic_arm.settings import load
+
+    settings = load()
+    policy = Counting(5)
+    target = P.Target("t", (0.2, 0.0, 0.3), (1.0, 0.0, 0.0, 0.0), 1.0, "train")
+    prev = P.preview(Counting(5), P.to_urdf(settings, preset_deg()), [target], moving=())   # nothing moves
+    prev.moving = ()
+    with robot.connect(dry_run=True, start_deg=preset_deg()) as arm:
+        sessions = {j: robot.session(j, arm) for j in P.JOINTS}
+        trial = P.record(arm, sessions, policy, prev, P.PreviewCheck(), tmp_path / "s_dry", "test", settings=settings,
+                         dry_run=True, say=lambda _t: None)
+    steps = np.load(trial / "policy.npz")
+    assert 8 <= steps["decided"].sum() <= 11 and steps["decided"][0]   # 1 s: about 10 decisions, the first at once
+    held = steps["action"]
+    assert all((held[i] == held[i - 1]).all() for i in range(1, len(held)) if not steps["decided"][i])
+
+
+def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, monkeypatch):
+    """The way back (the user's call, Dec 8): one-joint moves to where the run started, checked before anything moves
+    and again from where the arm stopped, logged in the run's folder."""
+    from robotic_arm.settings import load
+
+    settings = load()
+    start = P.to_urdf(settings, preset_deg())
+    goal = start + np.radians([8.0, 0, 0, 0, 0, 6.0])
+    target = P.Kinematics().target("near", goal, hold_s=2.0, split="train")
+    monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.2, "forearm_link", 0.05, ("a", "b")))
+    policy = Toward(goal)
+    prev, check = P.plan(policy, [target], preset_deg(), settings, checker, back=True, workers=False)
+    moved = [m.joint for m in check.back.steps]
+    assert check.ok and {"wrist_roll", "base_yaw"} <= set(moved)
+    assert moved == [j for j in P.BACK_FIRST if j in moved]   # the first order tried, BACK_FIRST, passed
+    session = tmp_path / "s_dry"
+    with robot.connect(dry_run=True, start_deg=preset_deg()) as arm:
+        sessions = {j: robot.session(j, arm) for j in P.JOINTS}
+        P.record(arm, sessions, policy, prev, check, session, "test", settings=settings, dry_run=True,
+                 say=lambda _t: None, checker=checker, workers=False)
+        at = arm.read_positions(list(P.JOINTS))
+    assert max(abs(at[j].deg) for j in P.JOINTS) < 0.5   # back at the preset
+    (run,) = (session / "runs").iterdir()
+    route = json.loads((run / "route.json").read_text())
+    assert [s["kind"] for s in route["steps"]] == ["policy", "back"] and route["steps"][1]["done"]
+    assert len(np.load(run / "moves.npz")["cmd_t_ns"]) >= 2
 
 
 def test_an_arm_off_the_preview_stops_every_motor_and_keeps_its_data(tmp_path, checker, monkeypatch):
