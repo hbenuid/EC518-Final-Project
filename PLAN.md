@@ -11,7 +11,7 @@ moves, change it here and say why in the commit.
   `simgap.record.e1`). Every move keeps the dashboard's saved limits, speed and ramp (D10), every pose of a run is
   checked in sim first, and a live guard stops a run (R3).
 - **OptiTrack** is on demand, with no booking. 19 balls sit on four bodies (robotic-arm `6d5fb21`). The Dec 7 session
-  recorded the all-joints set (20 trials) and the every-joint hops (10) in `data/2026-12-07_e1`, but no rest, sweeps or
+  recorded the all-joints set (20 trials) and the every-joint hops (10) in `data/2026-12-07_e1_old`, but no rest, sweeps or
   sync move. The shoulder and elbow read 5–6° off OptiTrack, a constant offset the encoders cannot see (O7).
 - **wrist_roll turned the wrong way** (OptiTrack against its encoder in every Dec 7 hop, and the Twin against the real
   gripper). Fixed Dec 8 in robotic-arm and pinned at `d8bd05e` (P1). Re-home wrist_roll before the next run.

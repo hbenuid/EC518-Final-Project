@@ -147,12 +147,12 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   3.7 mm RMS (U3 5.0 mm; 1.6 mm on Dec 6). Two more balls went on the upper arm the same day, U4 on the elbow
   gearbox's flange and U5 under the slab (robotic-arm #223, spots from photos, pinned at `29451b2`), and Motive's body
   was re-made from all five: it fits `markers.json` at 3.8 mm RMS (U2 1.4, U1 2.9, U4 2.4, U3 4.3, U5 6.0 mm; the next
-  labelling 16.8 mm), registered as `runs/mocap/2026-12-07_natnet5`. All four bodies then streamed at 120 Hz at the
+  labelling 16.8 mm), registered as `runs/mocap/2026-12-07_natnet5_old`. All four bodies then streamed at 120 Hz at the
   preset. U5 sits 6 mm from its photo estimate, past its ±5 mm: a correction to its spot is a robotic-arm PR.
 - **A fourth ball on the forearm and the tip, Dec 7.** Three more balls were glued on: U6 on the upper arm's top
   strip, F4 on the forearm's side strip, G4 on the gripper cage (robotic-arm, pinned at `6d5fb21`). Motive's bodies
   are re-made from all their balls, then re-registered: `register --natnet` refuses a body whose Motive ball count
-  differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5` predates the new balls.
+  differs from `markers.json`'s, and `runs/mocap/2026-12-07_natnet5_old` predates the new balls. Every registration made before the 19-ball bodies ends in `_old` (Dec 8): the windows use the newest that doesn't, and refuse a run with OptiTrack while there is none.
 - **The encoders against OptiTrack before every run.** The recording windows (E1's and the policy loop's) refuse to
   move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
   three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing

@@ -37,7 +37,12 @@ data/                                   git-ignored; the shared copy lives where
                                         angles and where OptiTrack tracks it, the angles written on it
 ```
 
-Session names are `YYYY-MM-DD_<short-tag>`. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
+Sessions go in the main checkout's `data/`, also when the code runs from a git worktree of it (`recorder.data_root`):
+the recording windows open on today's, `data/YYYY-MM-DD_e1` and `data/YYYY-MM-DD_e2`. Session names are
+`YYYY-MM-DD_<short-tag>`. A folder ending in `_old` is kept for the record but predates the arm's current settings
+(the user's call, Dec 8): `data/2026-12-07_e1_old`, recorded before wrist_roll's sign changed (its own session.json
+still names it `2026-12-07_e1`), and the OptiTrack registrations made before the 19-ball bodies,
+`runs/mocap/*_old`, which the windows never use. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
 `e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`) and `e1_every_<motion>_<rep>` for the
 every-joint set, the wrist included (`e1_every_wander-s3_r2`). A policy run on the pose reach (E2) is one trial,
 `e2_pose_<method>_<run>_<rep>` (`e2_pose_dr_test-04_r2`, `e2_pose_dr_train-3_r1`: the run of

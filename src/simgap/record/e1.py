@@ -4,12 +4,12 @@ The recording window (`simgap.record.app`) is the usual way: it previews a run, 
 the same steps from a terminal:
 
     uv run python -m simgap.record.e1 plan --joint base_yaw                  # the route, its time, checked in sim
-    uv run python -m simgap.record.e1 run --session data/2026-12-07_e1 --joint base_yaw --dry-run
-    uv run python -m simgap.record.e1 rest --session data/2026-12-07_e1     # the noise floor (mocap)
-    uv run python -m simgap.record.e1 sync --session data/2026-12-07_e1     # the sync move, at the start and the end
-    uv run python -m simgap.record.e1 run --session data/2026-12-07_e1 --joint base_yaw --only sin10
-    uv run python -m simgap.record.e1 run --session data/2026-12-07_e1 --joint shoulder_pitch --hold loaded
-    uv run python -m simgap.record.e1 run --session data/2026-12-07_e1 --joint all   # all three joints at once
+    uv run python -m simgap.record.e1 run --session data/2026-12-08_e1 --joint base_yaw --dry-run
+    uv run python -m simgap.record.e1 rest --session data/2026-12-08_e1     # the noise floor (mocap)
+    uv run python -m simgap.record.e1 sync --session data/2026-12-08_e1     # the sync move, at the start and the end
+    uv run python -m simgap.record.e1 run --session data/2026-12-08_e1 --joint base_yaw --only sin10
+    uv run python -m simgap.record.e1 run --session data/2026-12-08_e1 --joint shoulder_pitch --hold loaded
+    uv run python -m simgap.record.e1 run --session data/2026-12-08_e1 --joint all   # all three joints at once
 
 Every move keeps the dashboard's saved limits, speed and ramp (simgap.robot.arm), and a run is one checked
 route (simgap.record.safety): from where the arm stands, through every trial, back to where it started, every pose
