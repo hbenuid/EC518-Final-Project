@@ -495,10 +495,11 @@ DASH_START_SHARE = 0.5
 #      the target still. The real arm's loop integrates it the same way (P4).
 #   2. Changing the action costs DASH_ACTION_RATE per unit^2 (ArmReachPose: -0.01).
 #   3. Joint speed costs STILL_WEIGHT per (rad/s)^2, weighted by how close the tip is to its target (the middle
-#      position and orientation kernels: 3 cm, 17 deg). 9 deg/s of chatter on every joint costs about a fifth of the
-#      most the pose terms pay. [DESIGN]
+#      position and orientation kernels: 3 cm, 17 deg). At -20 (posedash_v2, Dec 8) the speed action cut the wiggle
+#      to 4.7 deg/s but the policy hovered 7 cm from its targets: exploration noise moves the arm, so near the target
+#      always cost, and every run plateaued by iteration 500. Back to -2. [DESIGN]
 DASH_ACTION_RATE = -0.5
-STILL_WEIGHT = -20.0
+STILL_WEIGHT = -2.0
 
 
 def dash_ranges() -> tuple[tuple[str, float, float], ...]:

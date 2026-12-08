@@ -430,9 +430,10 @@ trains from scratch. What changes (`tasks.DASH_*`):
        action of 0 holds the target still, so to wiggle a policy has to keep flipping its action. A reset world's
        target starts at its joint angles. The real arm's loop moves its target the same way (PLAN.md P4).
     2. The action-rate penalty stays −0.5. Like every reward term it is scaled by the 20 ms step.
-    3. The `still` term is −20 per (rad/s)², weighted by how close the tip is to its target (3 cm and 17° kernels
-       together): 9 °/s of chatter on every joint costs about a fifth of the most the pose terms pay, and moving
-       toward a far target costs next to nothing.
+    3. The `still` term is −2 per (rad/s)², weighted by how close the tip is to its target (3 cm and 17° kernels
+       together). At −20 (`posedash_v2_*`, Dec 8) the wiggle fell to a median 4.7 °/s with the angle at 3.2°, but
+       the tip hovered 71 mm from its targets: exploration noise moves the arm under speed actions, so the target's
+       neighbourhood always cost, and all four runs plateaued by iteration 500 of 3000.
 - `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
 
 **Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:

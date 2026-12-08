@@ -87,8 +87,8 @@ Today, Dec 8, for the presentation:
       Dec 8, in progress: the env is `ArmReachPoseDash` (`docs/sim.md`), with the dashboard's limits, its preset as a
       start, and holdable, clear targets held 10–14 s. Against wiggle, a first try (a low-pass on the targets and
       two penalties) still chattered at 9–11 °/s, 3 cm from the target. So the action is now each joint's speed,
-      0 holding still, and P4's loop moves its target the same way, with a 10× stronger cost on moving near the
-      target. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
+      0 holding still, and P4's loop moves its target the same way. With a 10× stronger cost on moving near the
+      target (v2) it wiggled at 4.7 °/s but hovered 7 cm off, so that cost is back to −2 (v3). The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
       median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
       misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
