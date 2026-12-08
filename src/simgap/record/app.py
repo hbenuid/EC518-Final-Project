@@ -1,7 +1,11 @@
-"""The recording window: preview a run in sim and scroll through it, then run it on the arm and record, watching the
-arm as the encoders and OptiTrack see it, with a STOP.
+"""E1's recording window, outdated: preview a run in sim and scroll through it, then run it on the arm and record,
+watching the arm as the encoders and OptiTrack see it, with a STOP.
 
     uv run python -m simgap.record.app
+
+**Outdated since Dec 8** (the user's call; the window's title and banner say so): sessions run from the recording
+window (`simgap.record.window`), which records the rest and the sync moves too. This window still works, for E1's
+single-joint trials, and the recording window is built on it.
 
 - **Pick** what to record (a joint's E1 trials, the all-joints set, the sync move or the rest) and the session
   folder, then **Check**: the run's route is laid out and checked in sim (simgap.record.safety): the dashboard's
@@ -54,6 +58,8 @@ SPEEDS = ("1x", "5x", "10x", "30x", "100x")
 PLAN_RGBA = (0.45, 0.6, 0.9, 1.0)
 BAD_RGBA = (0.9, 0.15, 0.1, 1.0)
 MONO = ("Menlo", 11)
+OUTDATED = ("OUTDATED (Dec 8): run sessions from the recording window, uv run python -m simgap.record.window, "
+            "which records the rest and the sync moves too. This window still works, for E1's single-joint trials.")
 
 
 class TrialVideo:
@@ -152,7 +158,7 @@ class Plan:
 class App:
     def __init__(self, root: tk.Tk, what: str = "base_yaw"):
         self.root = root
-        root.title("simgap: preview and record")
+        root.title("simgap: E1 recording window (OUTDATED: use simgap.record.window)")
         self.cfg = T.load()
         self.sessions = e1.sessions_for()
         self.checkers: dict[tuple[str, ...], safety.Checker] = {}   # by the joints moved; built when first needed
@@ -232,6 +238,8 @@ class App:
 
     def _build_ui(self) -> None:
         r = self.root
+        tk.Label(r, text=OUTDATED, font=("Helvetica", 13, "bold"), fg="white", bg="#b35900", wraplength=1100,
+                 justify="left", padx=8, pady=6).pack(fill="x")
         top = ttk.Frame(r, padding=6)
         top.pack(fill="x")
         ttk.Label(top, text="Record").pack(side="left")
@@ -751,9 +759,11 @@ class App:
                       if now - t_ns < V.STALE_S * 1e9}
             if "base" in bodies:
                 v = self.tracker.step(bodies, q_enc)
+        hidden = False
         if v is not None:
             V.put(self.model, self.data, v)
-            self.model.geom_rgba[self.enc_geoms] = self.enc_rgba
+            hidden = self.hide_encoders()
+            self.model.geom_rgba[self.enc_geoms] = (0, 0, 0, 0) if hidden else self.enc_rgba
             self.model.geom_rgba[self.mc_geoms] = self.mc_rgba
             left, right = V.text(v, self.urdf_map, "")
             body = "\n".join(f"{a:22s}{b}" for a, b in zip(left.split("\n"), right.split("\n"), strict=False))
@@ -771,9 +781,14 @@ class App:
             progress = (f"step {self.run_step + 1} of {len(self.plan.checked.steps)}: {into:6.1f} / {length:.1f} s   "
                         f"run {_clock(time.monotonic() - self.run_started)} (plan {_clock(at)} / "
                         f"{_clock(self.plan.total)})   {wall}")
-        self.info.configure(text=f"LIVE: blue = encoders, orange = OptiTrack\n{step}\n{progress}\n{body}",
-                            fg="black")
-        self.live_text = f"{step}\n{progress or wall}\nblue = encoders, orange = OptiTrack\n\n{body}"
+        key = "orange = OptiTrack (encoder arm hidden)" if hidden else "blue = encoders, orange = OptiTrack"
+        self.info.configure(text=f"LIVE: {key}\n{step}\n{progress}\n{body}", fg="black")
+        self.live_text = f"{step}\n{progress or wall}\n{key}\n\n{body}"
+
+    def hide_encoders(self) -> bool:
+        """Whether the live view leaves out the encoders' blue arm while OptiTrack's is drawn: never here, while the
+        recording window's 'encoder arm' box can. Without OptiTrack's arm, blue is always drawn."""
+        return False
 
     def run_progress(self) -> tuple[float, float, float]:
         """The running step: (seconds into it, its planned length, where that puts the run on the plan's

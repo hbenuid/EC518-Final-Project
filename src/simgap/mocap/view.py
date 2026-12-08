@@ -196,7 +196,7 @@ def disagreements(v: View, enc_deg: dict[str, float], urdf_map: dict[str, tuple[
 def build_scene(markers: bool = True, preview: bool = False):
     """The ghost arm (prefix `enc/`, articulated) and a mocap body per link (`mc/<link>`) carrying that link's meshes,
     plus the balls of robotic-arm's markers.json on their links. With `preview`, also a second articulated arm
-    (prefix `sim/`, SIM green), the sim preview of the policy loop (simgap.record.policy_app), and its pose target
+    (prefix `sim/`, SIM green), the sim preview of the policy loop (simgap.record.window), and its pose target
     (a mocap body `target`, with the pose reach's orientation bars)."""
     import mujoco
 

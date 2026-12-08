@@ -122,7 +122,7 @@ M2 and M3 were to be fitted on the **same** recorded rollouts, differing only in
 state, to isolate the sensor (H3). M2 was dropped on Dec 8 (the user, `PLAN.md` D11): the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see. A delta model
 fitted on encoder angles would have almost nothing to correct.
 
-**The live policy loop** (`simgap.record.policy`; its window, `simgap.record.policy_app`). Every 20 ms it reads the six
+**The live policy loop** (`simgap.record.policy`; it runs from the recording window, `simgap.record.window`). Every 20 ms it reads the six
 encoders, builds the sim's observation from them, asks the policy for each joint's speed, moves each joint's target as
 the sim does and sends it at the dashboard's speed and ramp. Before anything moves, the same policy runs in sim from
 where the arm stands through the same targets and back, and every pose is checked as a route is. On the arm, a joint
@@ -140,7 +140,7 @@ target within 10 cm of a test one. Each test target is a run of its own, from th
 method starts each test from the same pose; the training targets go five to a run, in a random order, so the arm
 makes varied moves for the delta models.
 
-**Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.policy_app`. Name the policy's
+**Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.window`. Name the policy's
 checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
 then Check (the preview from the preset, every pose checked) and Run (connect, the encoders against OptiTrack, the
 preview again from where the arm stands, a last confirmation). The policy is asked as often as it was trained to be

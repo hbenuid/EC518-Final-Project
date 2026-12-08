@@ -1,7 +1,8 @@
-"""The policy loop's window (PLAN.md P4, D12): preview a trained policy's run in sim, then run it on the arm, watching
-the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
+"""The recording window (PLAN.md P4, D12): preview a trained policy's run in sim, then run it on the arm, watching the
+arm as the encoders, OptiTrack and the sim preview see it, with a STOP; and the session's rest and sync moves. It was
+the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.record.app`) became outdated.
 
-    uv run python -m simgap.record.policy_app [--checkpoint runs/posedash_dr_s0/model_2999.pt]
+    uv run python -m simgap.record.window [--checkpoint runs/posedash_dr_s0/model_2999.pt]
         [--targets configs/pose_targets.toml]
 
 - **Pick** the policy (a checkpoint, by default the chosen DR policy v4b; empty: an untrained one, for dry runs), the
@@ -26,6 +27,10 @@ the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
   goes silent for 0.25 s.
 - **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`.
 - **Dry run** drives simulated boards instead of the arm, into the session folder's name plus `_dry`.
+- **Rest and sync** (the "record" box): the session's noise floor and sync moves (docs/data.md), recorded into the
+  same session folder as its policy runs: rest, then a sync move, before them, and a sync move again after. They run
+  exactly as in the E1 window (`simgap.record.app`): checked as a route, the encoders checked against OptiTrack, the
+  live guard on, numbered after those the session has (sync_r1, sync_r2, ...).
 """
 
 from __future__ import annotations
@@ -54,6 +59,8 @@ MONO = A.MONO
 
 # The DR policy the user chose on Dec 8, after its video (PLAN.md P2): v4b, deciding 10 times a second.
 CHOSEN = Path("runs") / "posedash_v4b_dr_s0" / "model_799.pt"
+SESSION = ("rest", "sync")     # the session's own trials, recorded as the E1 window records them (A.App)
+WHAT = ("policy", *SESSION)
 
 
 def newest_checkpoint() -> Path | None:
@@ -76,7 +83,7 @@ class PolicyPlan:
         self.lines = P.check_lines(prev, check)
 
 
-class PolicyApp(A.App):
+class RecordingApp(A.App):
     def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None):
         self.open_checkpoint = checkpoint if checkpoint is not None else newest_checkpoint()
         default = REPO / "configs" / "pose_targets.toml"
@@ -89,7 +96,7 @@ class PolicyApp(A.App):
         self.trial: str | None = None
         self.checker: safety.Checker | None = None
         super().__init__(root, "base_yaw")
-        root.title("simgap: the policy loop: preview and run")
+        root.title("simgap: recording window (policy runs, rest, sync)")
 
     # ---- the scene ---------------------------------------------------------------------------------------------------
 
@@ -119,7 +126,7 @@ class PolicyApp(A.App):
     def show_sim(self, row: int | None, bad: bool = False) -> None:
         """The green arm at the preview's `row` and its target; hidden with None."""
         m = self.model
-        prev = self.plan.prev if self.plan is not None else None
+        prev = getattr(self.plan, "prev", None)   # a rest or sync plan (A.Plan) has no policy preview
         if row is None or prev is None:
             m.geom_rgba[self.sim_geoms] = (0, 0, 0, 0)
             m.geom_rgba[self.target_geoms] = (0, 0, 0, 0)
@@ -137,6 +144,11 @@ class PolicyApp(A.App):
         r = self.root
         top = ttk.Frame(r, padding=6)
         top.pack(fill="x")
+        ttk.Label(top, text="record").pack(side="left")
+        self.what = ttk.Combobox(top, values=WHAT, width=7, state="readonly")
+        self.what.set("policy")
+        self.what.pack(side="left", padx=(4, 10))
+        self.what.bind("<<ComboboxSelected>>", lambda _e: self.on_check())
         ttk.Label(top, text="policy").pack(side="left")
         self.ckpt = ttk.Entry(top, width=36)
         self.ckpt.insert(0, str(self.open_checkpoint or ""))
@@ -244,9 +256,17 @@ class PolicyApp(A.App):
         for w in (self.check_btn, self.run_btn, self.session, self.ckpt, self.targets_entry, self.method,
                   self.move_only):
             w.configure(state=state)
-        self.run_box.configure(state="readonly" if enabled else "disabled")
+        for w in (self.run_box, self.what):
+            w.configure(state="readonly" if enabled else "disabled")
+
+    def hide_encoders(self) -> bool:
+        return not self.show_enc.get()
 
     # ---- the plan ----------------------------------------------------------------------------------------------------
+
+    def selection(self) -> tuple[str, str | None, Path]:
+        """A.App's: what to record, no hold, the session folder (the rest and the sync run through A.App)."""
+        return self.what.get(), None, Path(self.session.get()).expanduser()
 
     def picked(self) -> tuple[str, str, str, tuple[str, ...] | None]:
         """What the window names: the checkpoint, the targets file, its run, the joints that move (None: all). Read
@@ -270,12 +290,17 @@ class PolicyApp(A.App):
         return P.bank_targets(3)
 
     def checker_for(self, what: str = "") -> safety.Checker:
+        if what in SESSION:
+            return A.App.checker_for(self, what)    # E1's: the driven joints moving
         if self.checker is None:
             self.checker = safety.Checker(self.sessions, moving=P.JOINTS)
         return self.checker
 
     def on_check(self) -> None:
         if self.busy:
+            return
+        if self.what.get() in SESSION:
+            A.App.on_check(self)
             return
         self.busy = True
         self._controls(False)
@@ -304,7 +329,10 @@ class PolicyApp(A.App):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def show_plan(self, plan: PolicyPlan, live: bool = False) -> None:
+    def show_plan(self, plan: PolicyPlan | A.Plan, live: bool = False) -> None:
+        if isinstance(plan, A.Plan):
+            A.App.show_plan(self, plan, live)
+            return
         self.plan = plan
         prev, check = plan.prev, plan.check
         self.steps.delete(0, "end")
@@ -323,6 +351,10 @@ class PolicyApp(A.App):
 
     def show_preview(self, dt: float) -> None:
         plan = self.plan
+        if isinstance(plan, A.Plan):
+            self.show_sim(None)
+            A.App.show_preview(self, dt)
+            return
         if self.playing:
             self.clock = min(plan.total, self.clock + dt * float(self.speed.get().rstrip("x")))
             if self.clock >= plan.total:
@@ -369,6 +401,13 @@ class PolicyApp(A.App):
 
     def on_run(self) -> None:
         if self.busy or self.plan is None:
+            return
+        session = self.what.get() in SESSION
+        if session != isinstance(self.plan, A.Plan):
+            messagebox.showerror("Cannot run", f"The preview is not of {self.what.get()}: press Check first.")
+            return
+        if session:
+            A.App.on_run(self)
             return
         if not self.plan.check.ok:
             messagebox.showerror("Cannot run", "The preview failed its check: nothing may move.")
@@ -542,6 +581,10 @@ class PolicyApp(A.App):
         super().drain()
 
     def show_live(self) -> None:
+        if isinstance(self.plan, A.Plan):
+            self.show_sim(None)
+            A.App.show_live(self)
+            return
         enc = dict(self.live_enc)
         q_enc = self.urdf(enc)
         v = None
@@ -598,7 +641,7 @@ def main() -> None:
                              "runs)")
     args = parser.parse_args()
     root = tk.Tk()
-    PolicyApp(root, args.checkpoint, args.targets)
+    RecordingApp(root, args.checkpoint, args.targets)
     root.mainloop()
 
 
