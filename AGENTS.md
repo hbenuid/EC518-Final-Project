@@ -2,7 +2,7 @@
 
 BU EC518 Robot Learning final project, by Benjamin Hsu and Thanumaliyen Jayakumar. It replicates two sim-to-real
 methods on the low-cost 3D-printed arm from robotic-arm and compares them with domain randomization:
-- ASAP's delta action model, fitted twice, once on encoder data and once on OptiTrack data
+- ASAP's delta action model, fitted on OptiTrack data (the encoder-fitted one dropped Dec 8: `PLAN.md` D11)
 - actuator reality shaping, dropped Dec 8 for time (`PLAN.md` D11)
 
 The proposal is `docs/proposal.pdf`. **The live plan is `PLAN.md`**: milestones, tasks, open decisions, risks. Read it

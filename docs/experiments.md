@@ -7,6 +7,9 @@ What runs on the arm, what gets measured, and how each result maps to the propos
 - **H2.** The delta action model and actuator reality shaping both reduce the gap more than domain randomization
   alone.
 - **H3.** A delta action model trained on OptiTrack data closes much more of the gap than one trained on encoder data.
+  Not tested directly since Dec 8: the encoder-fitted model (M2) was dropped, because the encoders follow the sim within
+  about 1–2° while OptiTrack sees the shoulder and elbow 5–6° off (`PLAN.md` D11). That agreement is H3's premise, and
+  the report states it as such.
 
 Scope as of the re-plan (`PLAN.md`): **base_yaw** works now. **shoulder_pitch and elbow_pitch** are expected by about
 Dec 1. Reaching is therefore a **3-DOF position reach** (yaw + two pitches), and every method is also scored on single
@@ -111,12 +114,13 @@ live policy loop (D12).
 |---|---|---|
 | M0 | nominal policy / nominal joint controller (driver's own position mode) | no |
 | M1 | domain randomization | no |
-| M2 | M1 + delta action model fitted on **encoder** data | yes (the DR policy's runs on the training targets) |
-| M3 | M1 + delta action model fitted on **OptiTrack** data | yes (the same rollouts) |
+| ~~M2~~ | ~~M1 + delta action model fitted on encoder data~~ **Dropped Dec 8** (D11): the encoders follow the sim closely | |
+| M3 | M1 + delta action model fitted on **OptiTrack** data | yes (the DR policy's runs on the training targets) |
 | ~~M4~~ | ~~M1 policy with actuator reality shaping on each joint~~ **Dropped Dec 8** for time (D11) | |
 
-M2 and M3 are fitted on the **same** recorded rollouts, differing only in which angle they treat as the real state.
-That isolates the sensor, which is what H3 is about.
+M2 and M3 were to be fitted on the **same** recorded rollouts, differing only in which angle they treat as the real
+state, to isolate the sensor (H3). M2 was dropped on Dec 8 (the user, `PLAN.md` D11): the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see. A delta model
+fitted on encoder angles would have almost nothing to correct.
 
 **The live policy loop** (`simgap.record.policy`; its window, `simgap.record.policy_app`). Every 20 ms it reads the six
 encoders, builds the sim's observation from them, asks the policy for each joint's speed, moves each joint's target as
@@ -159,7 +163,7 @@ Metrics:
 |Δθ̇| against the reference model's output `F·r` (`docs/methods.md`), on E1's test sinusoid (10°, 6 s: [3]'s 20°,
 2.5 s is past the dashboard's ramps).
 
-**H2 holds** if M2 or M3 beats M1 on test-set error (M4 dropped). **H3 holds** if M3 beats M2 by a clear margin.
+**H2 holds** if M3 beats M1 on test-set error (M2 and M4 dropped). H3 is not tested directly (M2 dropped, above).
 
 ## Safety, every session
 

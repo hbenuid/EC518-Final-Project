@@ -84,6 +84,10 @@ off.
 
 ## M2 / M3: ASAP delta action model [2]
 
+**Only M3, fitted on OptiTrack angles, is built (Dec 8, `PLAN.md` D11).** M2, the same model fitted on encoder angles,
+was dropped: the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see. Fitted on the encoders, Δ would have almost nothing to correct. The text below keeps both
+where they share a design.
+
 **What [2] does.**
 - The delta action model is a policy, Δa_t = π_Δ(s_t, a_t). The simulator steps with `a_real_t + Δa_t`, where
   `a_real` is the action recorded on the robot.
@@ -107,7 +111,7 @@ off.
 - **M2 vs M3 is only the recorded state.** The same rollouts and the same actions are used, with
   `θ_real = q_enc` for M2 and `θ_real = q_mocap` for M3 (`docs/experiments.md`). θ̇ is a filtered finite difference of
   whichever angle is used. This is H3. [2] warns that Δ can correct only what the recorded state shows, which is exactly
-  the encoder version's limitation.
+  the encoder version's limitation, and why M2 was dropped (above).
 - The state is (θ, θ̇) of the driven joints. The arm is fixed-base, so [2]'s motion-capture requirement for the base
   state goes away. Motion capture is used here as ground truth for the joints instead.
 
