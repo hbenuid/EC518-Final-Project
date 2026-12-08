@@ -434,6 +434,11 @@ trains from scratch. What changes (`tasks.DASH_*`):
        together). At −20 (`posedash_v2_*`, Dec 8) the wiggle fell to a median 4.7 °/s with the angle at 3.2°, but
        the tip hovered 71 mm from its targets: exploration noise moves the arm under speed actions, so the target's
        neighbourhood always cost, and all four runs plateaued by iteration 500 of 3000.
+    4. A speed action under 0.2 counts as 0 (`VelocityTargets(deadzone=)`, `tasks.DASH_DEADZONE`), in sim and on the
+       arm alike. At −2 and no dead zone (`posedash_v3_*`, Dec 8) the three DR runs settled 40–43 mm and 4.3–4.8°
+       from their targets, and still went back and forth at a median 5.6–6.9 °/s, reversing about 1.7 times a second.
+       The driver's gentle ramp makes a small correction land late and overshoot. Under the dead zone a move is at
+       least a fifth of the dashboard's speed, and anything smaller holds still.
 - `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
 
 **Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:

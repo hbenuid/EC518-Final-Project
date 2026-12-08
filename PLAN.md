@@ -88,7 +88,9 @@ Today, Dec 8, for the presentation:
       start, and holdable, clear targets held 10–14 s. Against wiggle, a first try (a low-pass on the targets and
       two penalties) still chattered at 9–11 °/s, 3 cm from the target. So the action is now each joint's speed,
       0 holding still, and P4's loop moves its target the same way. With a 10× stronger cost on moving near the
-      target (v2) it wiggled at 4.7 °/s but hovered 7 cm off, so that cost is back to −2 (v3). The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
+      target (v2) it wiggled at 4.7 °/s but hovered 7 cm off, so that cost is back to −2 (v3: 40–43 mm, 5.6–6.9 °/s,
+      still too wiggly for the user). v4 adds a dead zone: a speed under a fifth of the dashboard's counts as 0, in
+      sim and in P4's loop. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
       median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
       misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
 - [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
@@ -101,7 +103,8 @@ Today, Dec 8, for the presentation:
       - On the arm, it stops (0xF7 to every board) if any joint gets more than 10° from the preview, on top of the live
         guard (`simgap.record.guard`).
       - The policy's action is each joint's speed: each step the target moves by action × the dashboard's speed ×
-        20 ms, clipped to `tasks.dash_bounds`, as `components.VelocityTargets` does in sim.
+        20 ms, clipped to `tasks.dash_bounds`, as `components.VelocityTargets` does in sim. An action under
+        `tasks.DASH_DEADZONE` (0.2) in absolute value counts as 0.
       - Targets stay inside the dashboard's Min / Max, at its speed and ramp. It has a `--dry-run`, and stops every
         motor on Ctrl+C, STOP or any exception.
       - It logs in `docs/data.md`'s format, plus the policy's observations and actions, and every joint's zero, so each
