@@ -85,6 +85,10 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   submodule left to its own repo, and MuJoCo typed as Any (it ships no type information). It is clean; keep it clean.
   Type hints stay optional: ty infers the rest. A finding is fixed in the code. A wrong one (a library typed looser
   than it runs) gets `# ty: ignore[<rule>]` with its reason on the line; ty reports one that is no longer needed.
+- The git pre-commit hook (`.githooks/pre-commit`) runs both: `ruff check` on the staged `.py` files, then `ty check`
+  on the whole project (a staged `pyproject.toml`, `uv.lock` or robotic-arm pin runs ty alone). A finding blocks the
+  commit. Each clone turns it on once with `git config core.hooksPath .githooks`. `git commit --no-verify` skips it
+  for one commit; the pre-PR checks still apply.
 - Test with `uv run pytest`. Tests never touch hardware, the network or a GPU. Hardware code is tested against a fake
   bus.
 
