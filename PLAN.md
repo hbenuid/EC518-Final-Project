@@ -20,8 +20,9 @@ moves, change it here and say why in the commit.
 - **Ready for the arm, sim-tested only (Dec 8):** the live policy loop and its window, which shows the encoders',
   OptiTrack's and the sim preview's arms (P4, PR #28), and the target split (P3, PR #29) are on main.
 - **Decided Dec 8** (the user):
-  - The methods are compared on the **6-joint pose reach** (`ArmReachPose`) alone: nominal (M0), DR (M1), DR + a
-    delta model fitted on encoder data (M2), and DR + one fitted on OptiTrack data (M3) (D11).
+  - The methods are compared on the **6-joint pose reach** (`ArmReachPose`) alone: nominal (M0), DR (M1), and DR +
+    a delta model fitted on OptiTrack data (M3) (D11). The encoder-fitted delta model (M2) is dropped: the encoders
+    follow the sim within about 1–2°, so it would have almost nothing to correct.
   - Every policy runs on the arm through a **live policy loop**, checked by a sim preview and stopped if it strays
     (D12).
   - **Reality shaping (M4) is dropped**, for time.
@@ -35,7 +36,7 @@ moves, change it here and say why in the commit.
 |---|---|---|
 | Reaching with "all assembled joints" | The **6-joint pose reach** (`ArmReachPose`: the tip to a target position and orientation, the gripper held) is the one task every method is compared on. Single-joint work stays as E1's gap measurement only. | The arm is fully built (Dec 5), and the user chose the task Dec 8 (D11). |
 | Milestones Oct 31 – Dec 10 | Presentation Dec 9, report Dec 17, below | Nothing built before Nov 17; the report is due Dec 17 |
-| DR vs the delta action model vs actuator reality shaping | DR vs the delta action model, fitted twice (encoder, OptiTrack), with nominal as a baseline. **Reality shaping dropped.** | Time (the user, Dec 8). Its identification also needs speed-mode steps with no ramp, which D10 rules out. |
+| DR vs the delta action model vs actuator reality shaping | DR vs the delta action model fitted on OptiTrack data, with nominal as a baseline. **Reality shaping dropped**, and **the encoder-fitted delta model dropped**. | Reality shaping: time (the user, Dec 8), and its identification needs speed-mode steps with no ramp, which D10 rules out. The encoder delta model: the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see (the user, Dec 8). |
 | Moves as fast as [3]'s tests | The dashboard's saved speed and ramp (15 °/s; 22 °/s² at the shoulder) | The user's rule, Dec 7 (D10) |
 
 **Priority order** (cut from the bottom if time runs short):
@@ -53,7 +54,7 @@ moves, change it here and say why in the commit.
 | 2 | OptiTrack and encoder logging on one clock | Nov 4 | done Dec 7, **sync move Dec 8** (P5) | CAN layer, markers |
 | 3 | Baseline gap measured | Nov 11 | first numbers Dec 7 (every-joint hops); with the policy runs, **Dec 14** (P9) | 1, 2 |
 | 4 | Domain-randomized policy tested on the arm | Nov 18 | **Dec 8** (P5), shown Dec 9 | P1–P4 |
-| 5 | Delta action models (encoder, OptiTrack) fitted, DR fine-tuned with each | Nov 25 | **Dec 12** (P6, P7) | 4 |
+| 5 | Delta action model (OptiTrack) fitted, DR fine-tuned with it | Nov 25 | **Dec 12** (P6, P7) | 4 |
 | 6 | Reality-shaping joint controllers tested | Dec 2 | **dropped Dec 8** | |
 | 7 | Full comparison on the arm, and analysis | Dec 6 | **Dec 14** (P8, P9) | 5 |
 | 8 | Presentation; final report | Dec 10 | presentation **Dec 9**; report **Dec 17** (P10) | 4; 7 |
@@ -146,12 +147,13 @@ Today, Dec 8, for the presentation:
       **Milestone 4.** The presentation shows it Dec 9.
 
 After the presentation:
-- [ ] P6 The delta action model fitted twice on P5's training runs: once on the encoder angles (M2) and once on
-      OptiTrack's (M3) (`docs/methods.md`). Use the `DeltaAction` env with PPO. The fallback is [3]'s one-step fit.
+- [ ] P6 The delta action model fitted on P5's training runs, on OptiTrack's angles (M3) (`docs/methods.md`). The
+      encoder-angle fit (M2) was dropped Dec 8 (D11). Use the `DeltaAction` env with PPO. The fallback is [3]'s one-step fit.
       ASAP needed about 100 clips for 4 joints, so if six joints are too many for the data, fit Δ on the joints with
       the largest gap (the shoulder and elbow).
-- [ ] P7 DR fine-tuned in sim with each frozen Δ. Each run resumes from P2's DR policy. **Milestone 5** (Dec 12).
-- [ ] P8 Lab 2: M0, M1, M2 and M3 on the test targets, each 3 times, scored by OptiTrack.
+- [ ] P7 DR fine-tuned in sim with the frozen Δ, resuming from P2's DR policy (`posedash_v4b_dr_s0`). **Milestone 5**
+      (Dec 12).
+- [ ] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack.
 - [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
       tip position and orientation errors, per-joint tracking against the sim preview, and E1's gap split.
       **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them
@@ -386,7 +388,7 @@ After the presentation:
 | D8 | How the host drives the gripper's MG996R (PWM, not CAN) | A small USB microcontroller (an RP2040 or Arduino) that takes jaw targets over serial and puts out the 50 Hz PWM, with a watchdog that cuts the PWM if the host goes silent, like 0x98 on the MKS drivers. The servo gets its own 5–6 V supply. A PCA9685 board is the alternative. | R6 |
 | D9 | Where the arm's driver and firmware live | **Decided Nov 17 (the user's call): robotic-arm.** The CAN interface, the MKS protocol, the joint and arm layers and the CLI are the arm's software, not this study's, so they live in robotic-arm's `software/control/` as a package (R0), and this repo installs it from the submodule. One pin then fixes both the URDF the sim uses and the driver the arm runs. This repo keeps only the experiment layer (`simgap.robot`: the joint map until A4, the safe box, caps, logging, reality shaping). The gripper's firmware (D8) goes in robotic-arm's `software/firmware/<board>/`. Cost: a driver fix during bring-up is a robotic-arm PR plus a pin bump (Risks). If the club wants to share the MKS layer, it moves out of robotic-arm into a package of its own later; it imports nothing arm-specific, so that stays cheap. | ~~R1~~ done |
 | D10 | How fast and where the real arm may move | **Decided Dec 7 (the user's call): the dashboard's saved settings, nothing else.** "No joint should move faster than the speeds saved in dashboard", "ramps should be exactly from the dashboard as well": every move at the saved normal speed (15 °/s, under the 50 °/s Speed limit, down to a whole motor RPM) with the saved board ramp (acc 1: 78 °/s² at base_yaw, 22 at the shoulder, 21 at the elbow), inside the saved Min / Max. The sim uses the same caps (`actuator.session_caps`). Replaces the repo's own 60 °/s / 200 °/s² caps and its safe box: every pose of a run is checked in sim instead, since the saved limits reach the table. Consequences: [3]'s 20° / 2.5 s test sinusoid is out of reach (E1's is 10° / 6 s), and every policy is retrained (S5). Open: base_yaw's dashboard smoothing is an S-curve, which the motor package cannot send; runs here use its saved board ramp, acc 1. | ~~Dec 7~~ done |
-| D11 | The task and the comparison | **Decided Dec 8 (the user's call).** The 6-joint pose reach (`ArmReachPose`, gripper held) is the one task. The test compares nominal (M0), DR (M1), DR + a delta model fitted on encoder data (M2) and DR + one fitted on OptiTrack data (M3), on held-out test targets. **Reality shaping (M4) is dropped** for time; its identification at acc 0 would also break D10. Consequence: wrist_roll's direction must be fixed first (P1), and H2 is judged on M2 and M3 alone. | ~~Dec 8~~ done |
+| D11 | The task and the comparison | **Decided Dec 8 (the user's call).** The 6-joint pose reach (`ArmReachPose`, gripper held) is the one task. The test compares nominal (M0), DR (M1) and DR + a delta model fitted on OptiTrack data (M3), on held-out test targets. **Revised Dec 8 (the user): the encoder-fitted delta model (M2) is dropped**: the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see. Fitted on encoder angles, Δ would have almost nothing to correct. **Reality shaping (M4) is dropped** for time; its identification at acc 0 would also break D10. Consequences: wrist_roll's direction must be fixed first (P1); H2 is judged on M3 alone; and H3 (OptiTrack against encoder) is not tested directly, though the encoders' agreement with the sim is its premise: a delta model can only correct what its sensor sees. | ~~Dec 8~~ done |
 | D12 | How a policy runs on the real arm | **Decided Dec 8 (the user's call): a live policy loop** that reads the encoders and sends the policy's next targets, rather than replaying its sim commands. Its exact path is not known ahead, so before anything moves it runs the same policy on the same targets in sim and checks every pose of that preview. On the arm it stops if any joint gets more than 10° from the preview, on top of the live guard. The same runs are M1's test and the delta models' data. | ~~Dec 8~~ done |
 
 ## Risks
