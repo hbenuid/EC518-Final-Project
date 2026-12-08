@@ -375,6 +375,11 @@ def test_pose_dash_env_starts_at_the_preset_and_moves_at_the_speed_it_is_given(d
     for _ in range(50):  # 1 s holding still
         ts = env.step({"actions": torch.zeros(NWORLD, 6)})
     assert np.degrees(np.abs(sim.data.qpos[:, adr].numpy() - preset)).max() < 1.0
+    small = torch.full((NWORLD, 6), 0.9 * tasks.DASH_DEADZONE)
+    small[:, ::2] *= -1
+    for _ in range(50):  # 1 s of small speeds, inside the dead zone: still holding
+        ts = env.step({"actions": small})
+    assert np.degrees(np.abs(sim.data.qpos[:, adr].numpy() - preset)).max() < 1.0
     action = torch.zeros(NWORLD, 6)
     action[:, 0] = 1.0  # base_yaw at full speed, 2 s
     for _ in range(100):

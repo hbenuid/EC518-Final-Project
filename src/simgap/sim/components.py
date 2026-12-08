@@ -347,6 +347,9 @@ class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
     A world just reset starts its target at its measured joint angles. The action is held over a control step, so
     integrating it every substep moves the target action * speed * dt per step, which is what the real arm's loop
     (P4) does once per step, starting from the encoders' angles.
+
+    deadzone: an action under this, in absolute value, counts as 0, so a policy's small corrections cannot start a
+    back-and-forth; a move is at least deadzone * speed (not rescaled). The real arm's loop applies the same rule.
     """
 
     def __init__(
@@ -358,6 +361,7 @@ class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
         speed: Sequence[float],
         low: Sequence[float],
         high: Sequence[float],
+        deadzone: float = 0.0,
         nworld: int = 1,
         xpu_device: str = "cuda:0",
         simulation_timestep: float | None = None,
@@ -365,6 +369,9 @@ class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
         """speed: each joint's cap (`actuator.session_caps`), rad/s. low, high: the target's bounds, rad."""
         if simulation_timestep is None:
             raise ValueError("VelocityTargets needs the simulation timestep (the builder injects it)")
+        if not 0.0 <= deadzone < 1.0:
+            raise ValueError(f"deadzone must be in [0, 1), not {deadzone}")
+        self._deadzone = float(deadzone)
         self._name, self._key, self._joints = name, key, list(joints)
         dev = torch.device(xpu_device)
 
@@ -397,6 +404,7 @@ class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
 
     def process_substep_commands(self, simulator, substep_commands: MutableMapping[str, torch.Tensor]) -> None:
         action = substep_commands[self._key].to(self._target.dtype).clamp(-1.0, 1.0)
+        action = torch.where(action.abs() < self._deadzone, torch.zeros_like(action), action)
         q = simulator.data.qpos[:, self._qpos_ids].to(self._target.dtype)
         self._target = torch.where(self._fresh[:, None], q, self._target)
         self._fresh[:] = False

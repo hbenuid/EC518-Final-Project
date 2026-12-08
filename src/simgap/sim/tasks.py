@@ -118,8 +118,8 @@ def _arm_state(variant: str, joints, ranges: tuple[tuple[str, float, float], ...
 
 def _device_processors(joints, dr: bool, velocity: tuple | None = None) -> dict[str, config.Component]:
     """Substep processing of the joint targets, in order: (DR) command delay, (with `velocity` = (low, high)) the
-    action as joint speeds integrated into targets within those bounds, then the driver's ramp, under each joint's
-    own caps (wrist_roll's acceleration differs)."""
+    action as joint speeds, under DASH_DEADZONE, integrated into targets within those bounds, then the driver's ramp,
+    under each joint's own caps (wrist_roll's acceleration differs)."""
     caps = actuator.session_caps(joints=joints)
     ramp = config.Component(
         RampCommands, key="arm/ctrl", joints=[P + j for j in joints], kp=[C.KP[j] for j in joints],
@@ -133,7 +133,7 @@ def _device_processors(joints, dr: bool, velocity: tuple | None = None) -> dict[
         low, high = velocity
         out["velocity"] = config.Component(
             VelocityTargets, key="arm/ctrl", joints=[P + j for j in joints], speed=caps.speed.tolist(),
-            low=np.asarray(low, float).tolist(), high=np.asarray(high, float).tolist(),
+            low=np.asarray(low, float).tolist(), high=np.asarray(high, float).tolist(), deadzone=DASH_DEADZONE,
         )
     out["ramp"] = ramp
     return out
@@ -495,10 +495,16 @@ DASH_START_SHARE = 0.5
 #      the target still. The real arm's loop integrates it the same way (P4).
 #   2. Changing the action costs DASH_ACTION_RATE per unit^2 (ArmReachPose: -0.01).
 #   3. Joint speed costs STILL_WEIGHT per (rad/s)^2, weighted by how close the tip is to its target (the middle
-#      position and orientation kernels: 3 cm, 17 deg). 9 deg/s of chatter on every joint costs about a fifth of the
-#      most the pose terms pay. [DESIGN]
+#      position and orientation kernels: 3 cm, 17 deg). At -20 (posedash_v2, Dec 8) the speed action cut the wiggle
+#      to 4.7 deg/s but the policy hovered 7 cm from its targets: exploration noise moves the arm, so near the target
+#      always cost, and every run plateaued by iteration 500. Back to -2. [DESIGN]
+#   4. A speed action under DASH_DEADZONE counts as 0 (`VelocityTargets`), here and on the arm. With speed actions
+#      alone (v3, Dec 8) the arm still went back and forth at a median 5.8 deg/s, reversing 1.7 times a second: the
+#      driver's gentle ramp makes small corrections land late and overshoot. Under the dead zone a move is at least
+#      a fifth of the dashboard's speed, and holding still is the default for anything smaller. [DESIGN]
 DASH_ACTION_RATE = -0.5
-STILL_WEIGHT = -20.0
+STILL_WEIGHT = -2.0
+DASH_DEADZONE = 0.2
 
 
 def dash_ranges() -> tuple[tuple[str, float, float], ...]:
