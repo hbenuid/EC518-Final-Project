@@ -136,6 +136,14 @@ target within 10 cm of a test one. Each test target is a run of its own, from th
 method starts each test from the same pose; the training targets go five to a run, in a random order, so the arm
 makes varied moves for the delta models.
 
+**Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.policy_app`. Name the policy's
+checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
+then Check (the preview from the preset, every pose checked) and Run (connect, the encoders against OptiTrack, the
+preview again from where the arm stands, a last confirmation). The first run on the arm moves one joint (`move only`:
+base_yaw). A run's trial is `e2_pose_<method>_<run>_r<n>`. The same from a terminal:
+`uv run python -m simgap.record.policy run --checkpoint ... --targets configs/pose_targets.toml --run test-04 ...`
+(add `--dry-run` for the simulated boards).
+
 Metrics:
 - **final tip position error**, mm, and **final tip orientation error**, degrees, from OptiTrack: the `tip` rigid
   body near `tool0`, since the full arm is mounted (`PLAN.md` D1, `docs/mocap.md`)
@@ -155,7 +163,7 @@ Metrics:
 - The base is bolted or clamped to the table.
 - Software keeps every target inside the dashboard's limits and every move at its speed and ramp, and checks the whole
   run in sim before anything moves (E0 step 5).
-- robotic-arm's dashboard is closed (one program on the CAN adapter). The recording window's STOP (or Esc) and Ctrl+C
+- robotic-arm's dashboard is closed (one program on the CAN adapter). The recording windows' STOP (or Esc) and Ctrl+C
   send 0xF7 to every mapped motor. It cannot stop a board whose id is not mapped, so map them all first.
 - One person has the motor power switch within reach while anything moves.
 - New code moves one joint, slowly, before it moves three.

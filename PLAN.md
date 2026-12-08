@@ -16,14 +16,17 @@ moves, change it here and say why in the commit.
 - **wrist_roll turned the wrong way** (OptiTrack against its encoder in every Dec 7 hop, and the Twin against the real
   gripper). Fixed Dec 8 in robotic-arm and pinned at `d8bd05e` (P1). Re-home wrist_roll before the next run.
 - **Every policy predates D10.** They were trained Nov 17–18 on the repo's old 60 °/s caps, so they are retrained
-  (P2).
+  (P2) as `ArmReachPoseDash`, whose action is each joint's speed, with a dead zone against wiggle (v4, on SCC).
+- **Ready for the arm, sim-tested only (Dec 8):** the live policy loop and its window, which shows the encoders',
+  OptiTrack's and the sim preview's arms (P4, PR #28), and the target split (P3, PR #29) are on main.
 - **Decided Dec 8** (the user):
   - The methods are compared on the **6-joint pose reach** (`ArmReachPose`) alone: nominal (M0), DR (M1), DR + a
     delta model fitted on encoder data (M2), and DR + one fitted on OptiTrack data (M3) (D11).
   - Every policy runs on the arm through a **live policy loop**, checked by a sim preview and stopped if it strays
     (D12).
   - **Reality shaping (M4) is dropped**, for time.
-- **Next:** P1–P5 today (Dec 8), so the DR policy runs on the real arm for the presentation. If it doesn't, the
+- **Next:** the v4 DR policy (P2), previewed in sim on every run of P3's split; then Lab 1 (P5), one joint first
+  (`move only` base_yaw), then the training and test runs. If it doesn't run on the arm by the presentation, the
   presentation shows the retrained DR policy in sim, with the Dec 7 gap results.
 
 ## What changed from the proposal
@@ -93,7 +96,7 @@ Today, Dec 8, for the presentation:
       sim and in P4's loop. The old policy, on its own Nov 18 model, settles 15 mm from its target but still moves its joints at a
       median 14 °/s. It cannot resume here: the URDF flipped three joints' axes on Dec 5–6, and on today's model it
       misses by 60 cm. So every SCC run (3 DR, 3 nominal) trains from scratch.
-- [ ] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
+- [x] P3 The target split, fixed in `configs/` before any policy run is recorded: training targets (the rollouts the
       delta models fit) and 10 held-out test targets, disjoint, all passing the sim check (`docs/experiments.md` E2).
       *Blocks P5.*
 
@@ -105,6 +108,7 @@ Today, Dec 8, for the presentation:
       Previewed with `posedash_dr_s2`: from the preset (82 % of the shoulder's torque), its way back to the preset
       peaks at 84–86 %, past the 83 % E1 allows. The user's call: a policy run may go 4 % over its start's load
       (86.4 % from the preset), the whole run, since those poses are up to 70° from the preset on some joint.
+      Merged Dec 8 (PR #29, main `6aaed3b`).
 - [ ] P4 The live policy loop on the real arm (D12): read the encoders, ask the policy for the next targets, send them.
       *Blocks P5.*
       - Before anything moves, it runs the same policy on the same targets in sim and checks every pose of that
@@ -130,7 +134,8 @@ Today, Dec 8, for the presentation:
       holds every other joint, in the preview and on the arm, for the first run (one joint first, AGENTS.md). Left:
       the loop's rate on the real bus (P5's first run), how the real boards follow targets streamed at 50 Hz (on the
       simulated boards, an oscillating stand-in policy drifted 10° off the preview and was stopped), and the
-      retrained DR policy.
+      retrained DR policy. Merged Dec 8 with the dead zone (PR #28, main `3c00587`); the box stays open until the loop
+      has run on the arm.
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.

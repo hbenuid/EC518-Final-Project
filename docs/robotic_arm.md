@@ -61,8 +61,9 @@ it.
     **It can pass on a lost homing.** Dec 7, after the motor power had gone off and on: the check passed, yet the
     elbow, forearm_roll and wrist_pitch read within 0.5° of their home angles and the shoulder 32.5° (past its Max)
     while OptiTrack put the whole arm at its preset, 20-85° away. The boards' counts had restarted and the record
-    agreed with them. So the recording window also checks the encoders against OptiTrack before it moves
-    (`simgap.mocap.view.disagreements`, `AGENTS.md`). The fix to the check itself belongs in robotic-arm.
+    agreed with them. So the recording windows (E1's and the policy loop's) also check the encoders against
+    OptiTrack before they move (`simgap.mocap.view.disagreements`, `AGENTS.md`). The fix to the check itself belongs
+    in robotic-arm.
   - `arm.read_positions(names)` → `{name: JointSample(deg, counts, timestamp)}`: the arm angle from each board's
     0x31 reply; `timestamp` is python-can's receive time for that reply.
   - `arm.move_joints({name: deg}, speed_dps=…, acc=…, limits=…)`: 0xF5 to each board, once `check_homing` has
