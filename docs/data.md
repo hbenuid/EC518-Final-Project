@@ -34,7 +34,8 @@ data/                                   git-ignored; the shared copy lives where
       moves.npz                         the moves into position (E1) or back to the start (E2): cmd_* and enc_*
                                         columns as in a trial's files
     videos/<trial>.mp4                  the recording window's view during the trial: the arm at its encoder
-                                        angles and where OptiTrack tracks it, the angles written on it
+                                        angles and where OptiTrack tracks it, and beside it a panel with the
+                                        run's time (m:ss.ss) and the angles
 ```
 
 Sessions go in the main checkout's `data/`, also when the code runs from a git worktree of it (`recorder.data_root`):

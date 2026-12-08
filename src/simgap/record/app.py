@@ -20,8 +20,10 @@ single-joint trials, and the recording window is built on it.
   cut restarts the boards' counts without the homing check noticing), checks the route again from there, and asks
   before anything moves. Then the view shows the arm at its encoder angles (blue)
   and where OptiTrack tracks it (orange, through the newest registration in runs/mocap), with both angles beside it.
-- **Video**: while each trial records, the view (both arms, with the trial, the time and every joint's encoder and
-  OptiTrack angle written on it) is saved to `<session>/videos/<trial>.mp4`, at FPS frames a second of real time.
+- **Video**: while each trial records, the view (both arms, nothing written over them) is saved to
+  `<session>/videos/<trial>.mp4`, at FPS frames a second of real time, with a panel to its right: the run's time big
+  at the top (m:ss.ss, as above the angles in the window), then the trial and every joint's encoder and OptiTrack
+  angle.
   It is named so once the trial's data is saved; a trial that was stopped leaves `<trial>.partial.mp4`.
 - **STOP** (or Esc) stops every motor within 50 ms (0xF7 to every board), as the dashboard's stop does; the motor
   power switch stays in reach too. A stopped run keeps the trials it finished: run it again to carry on.
@@ -105,25 +107,36 @@ class TrialVideo:
         return self.path
 
 
-def _font(size: int) -> ImageFont.ImageFont:
-    for name in ("/System/Library/Fonts/Menlo.ttc", "DejaVuSansMono.ttf"):
+def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
+    faces = ((("/System/Library/Fonts/Menlo.ttc", 1), ("DejaVuSansMono-Bold.ttf", 0)) if bold else
+             (("/System/Library/Fonts/Menlo.ttc", 0), ("DejaVuSansMono.ttf", 0)))
+    for name, index in faces:
         try:
-            return ImageFont.truetype(name, size)
+            return ImageFont.truetype(name, size, index=index)
         except OSError:
             continue
     return ImageFont.load_default(size=size)
 
 
 FONT = _font(13)
+CLOCK_FONT = _font(40, bold=True)
+CLOCK_TK = ("Menlo", 32, "bold")   # the run's time in the window, above the angles
+PANEL_W = 560                      # the video's text panel, right of the view
+PANEL_BG = (246, 246, 248)
 
 
-def overlay(img: np.ndarray, text: str) -> np.ndarray:
-    """The frame with `text` on a pale panel at its top left."""
-    im = Image.fromarray(img)
-    draw = ImageDraw.Draw(im, "RGBA")
-    box = draw.multiline_textbbox((10, 10), text, font=FONT, spacing=2)
-    draw.rectangle((box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6), fill=(255, 255, 255, 200))
-    draw.multiline_text((10, 10), text, font=FONT, fill=(20, 20, 20, 255), spacing=2)
+def compose(img: np.ndarray, clock: str, text: str) -> np.ndarray:
+    """A video frame: the view, nothing drawn over the arm, and to its right a pale panel with the run's time big at
+    its top and `text` below (the user's call, Dec 8)."""
+    h, w = img.shape[:2]
+    im = Image.new("RGB", (w + PANEL_W, h), PANEL_BG)
+    im.paste(Image.fromarray(img), (0, 0))
+    draw = ImageDraw.Draw(im)
+    x, y = w + 14, 12
+    if clock:
+        draw.text((x, y), clock, font=CLOCK_FONT, fill=(20, 20, 20))
+        y = draw.textbbox((x, y), clock, font=CLOCK_FONT)[3] + 16
+    draw.multiline_text((x, y), text, font=FONT, fill=(20, 20, 20), spacing=2)
     return np.asarray(im)
 
 
@@ -185,6 +198,7 @@ class App:
         self.video: TrialVideo | None = None
         self.video_trial: str | None = None
         self.live_text = ""
+        self.run_clock = ""                              # the run's time while it runs, written big (m:ss.ss / total)
         self.frame: np.ndarray | None = None
 
         self._build_scene()
@@ -281,8 +295,9 @@ class App:
         self.steps.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
         self.steps.bind("<<ListboxSelect>>", self._jump)
+        self._clock_label(right)
         self.info = tk.Label(right, font=MONO, justify="left", anchor="nw", width=64, height=14, bg="#f6f6f8")
-        self.info.pack(fill="x", pady=(6, 0))
+        self.info.pack(fill="x")
 
         bar = ttk.Frame(r, padding=6)
         bar.pack(fill="x")
@@ -294,7 +309,7 @@ class App:
         self._scale_lock = False
         self.scale = ttk.Scale(bar, from_=0.0, to=1.0, orient="horizontal", command=self._scrub)
         self.scale.pack(side="left", fill="x", expand=True, padx=6)
-        self.time_lbl = ttk.Label(bar, text="0:00.0 / 0:00.0", width=20)
+        self.time_lbl = ttk.Label(bar, text="0:00.00 / 0:00.00", width=20)
         self.time_lbl.pack(side="left")
 
         run = ttk.Frame(r, padding=6)
@@ -315,6 +330,20 @@ class App:
         self.log.configure(yscrollcommand=lsb.set)
         self.log.pack(side="left", fill="both", expand=True)
         lsb.pack(side="left", fill="y")
+
+    def _clock_label(self, parent) -> None:
+        """The run's time, big, above the angles: grey with the plan's length before a run, black while it runs."""
+        self.clock_lbl = tk.Label(parent, font=CLOCK_TK, anchor="w", padx=6, bg="#f6f6f8")
+        self.clock_lbl.pack(fill="x", pady=(6, 0))
+
+    def show_clock(self) -> None:
+        if self.running and self.run_clock:
+            text, colour = self.run_clock, "black"
+        else:
+            total = getattr(self.plan, "total", 0.0) if self.plan is not None else 0.0
+            text, colour = f"{_clock(0.0)} / {_clock(total)}", "#9a9a9a"
+        if self.clock_lbl.cget("text") != text or self.clock_lbl.cget("fg") != colour:
+            self.clock_lbl.configure(text=text, fg=colour)
 
     def _holds(self) -> None:
         what = self.what.get()
@@ -681,6 +710,7 @@ class App:
             elif kind == "ended":
                 self.end_video()
                 self.busy = self.running = False
+                self.run_clock = ""
                 self.run_step = None
                 self.stop_lbl.configure(bg="#b0b0b0")
                 self._controls(True)
@@ -708,8 +738,9 @@ class App:
             elif self.plan is not None and self.plan.frames:
                 self.show_preview(dt)
             self.render()
+            self.show_clock()
             if self.video is not None and self.frame is not None:
-                self.video.offer(overlay(self.frame, self.live_text))
+                self.video.offer(compose(self.frame, self.run_clock, self.live_text))
         finally:
             self.root.after(int(1000 / FPS), self.tick)
 
@@ -778,9 +809,9 @@ class App:
             step = self.plan.checked.steps[self.run_step].name
             into, length, at = self.run_progress()
             self.follow(at)
-            progress = (f"step {self.run_step + 1} of {len(self.plan.checked.steps)}: {into:6.1f} / {length:.1f} s   "
-                        f"run {_clock(time.monotonic() - self.run_started)} (plan {_clock(at)} / "
-                        f"{_clock(self.plan.total)})   {wall}")
+            self.run_clock = f"{_clock(time.monotonic() - self.run_started)} / {_clock(self.plan.total)}"
+            progress = (f"step {self.run_step + 1} of {len(self.plan.checked.steps)}: {into:6.2f} / {length:.2f} s   "
+                        f"(plan {_clock(at)})   {wall}")
         key = "orange = OptiTrack (encoder arm hidden)" if hidden else "blue = encoders, orange = OptiTrack"
         self.info.configure(text=f"LIVE: {key}\n{step}\n{progress}\n{body}", fg="black")
         self.live_text = f"{step}\n{progress or wall}\n{key}\n\n{body}"
@@ -809,8 +840,9 @@ class App:
 
 
 def _clock(seconds: float) -> str:
-    """m:ss.s"""
-    return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
+    """m:ss.ss"""
+    seconds = round(max(seconds, 0.0), 2)
+    return f"{int(seconds // 60)}:{seconds % 60:05.2f}"
 
 
 def main() -> None:
