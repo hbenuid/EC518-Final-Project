@@ -22,6 +22,7 @@ correction needs ground truth. It is fitted once on encoder data and once on Opt
 git clone --recurse-submodules https://github.com/hbenuid/EC518-Final-Project.git
 cd EC518-Final-Project
 uv sync --extra sim --extra cpu --extra robot   # desktop; SCC: --extra sim --extra cuda (docs/scc.md)
+git config core.hooksPath .githooks             # the pre-commit hook: ruff and ty before each commit
 uv run pytest                                   # includes: the arm's URDF loads in MuJoCo
 uv run ruff check
 uv run ty check                                 # types (pyproject.toml [tool.ty])

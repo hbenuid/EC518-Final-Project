@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# pre-commit, with staged .py files: `ruff check` on those files, then `ty check` on the whole project (a change to one
+# file can break the types of another). A staged pyproject.toml, uv.lock or robotic-arm pin runs ty alone (a new
+# dependency or a bumped arm package can break the types too). third_party/ is checked in its own repo. A finding blocks
+# the commit: fix it, re-stage, commit again, or skip the gate once with `git commit --no-verify`.
+# Installed per clone with `git config core.hooksPath .githooks` (README, AGENTS.md). Runs in the desktop's environment
+# (all extras synced: ty resolves the imports from it). Checks the working tree: a partly staged file is checked as it
+# is on disk. macOS bash 3.2, as robotic-arm's own .githooks/pre-commit.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+files=(); ty=0
+while IFS= read -r f; do
+  case "$f" in
+    third_party/robotic-arm)      ty=1 ;;   # the submodule's pin
+    third_party/*)                ;;
+    *.py)                         files+=("$f"); ty=1 ;;
+    pyproject.toml|uv.lock)       ty=1 ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+[ $ty -eq 0 ] && exit 0
+
+# a GUI git client may run hooks without the login shell's PATH
+PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+if ! command -v uv >/dev/null 2>&1; then
+  echo "pre-commit: uv not found - ruff and ty did not run (git commit --no-verify to commit anyway)" >&2
+  exit 1
+fi
+
+rc=0
+if [ ${#files[@]} -gt 0 ]; then
+  uv run --frozen --quiet ruff check --force-exclude "${files[@]}" || rc=1
+fi
+uv run --frozen --quiet ty check --output-format concise || rc=1
+if [ $rc -ne 0 ]; then
+  echo "pre-commit: ruff or ty found problems - commit blocked (git commit --no-verify to commit anyway)" >&2
+fi
+exit $rc
