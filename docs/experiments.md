@@ -130,6 +130,12 @@ OptiTrack, the preview) together.
 fit) and the 10 held-out **test targets** are disjoint, fixed in config before recording. Each method runs each test
 target 3 times.
 
+They are `configs/pose_targets.toml` (P3, Dec 8, `simgap.record.pose_targets`): 30 training and 10 test targets,
+spread evenly over the whole safe range (k-means over the tips' poses, the candidate nearest each centre), no training
+target within 10 cm of a test one. Each test target is a run of its own, from the preset and back to it, so every
+method starts each test from the same pose; the training targets go five to a run, in a random order, so the arm
+makes varied moves for the delta models.
+
 Metrics:
 - **final tip position error**, mm, and **final tip orientation error**, degrees, from OptiTrack: the `tip` rigid
   body near `tool0`, since the full arm is mounted (`PLAN.md` D1, `docs/mocap.md`)

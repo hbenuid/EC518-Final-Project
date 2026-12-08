@@ -346,3 +346,35 @@ def test_only_the_joints_named_move():
         goal = targets(np.ones(6))
     assert goal[0] > start[0] + 0.05
     assert goal[1:] == pytest.approx(start[1:])
+
+
+# ---- P3: the targets file ------------------------------------------------------------------------------------------
+
+
+def test_spread_picks_distinct_rows_from_every_cluster():
+    from simgap.record import pose_targets as PT
+
+    rng = np.random.default_rng(0)
+    blobs = np.concatenate([rng.normal(c, 0.01, size=(30, 2)) for c in ((0, 0), (1, 0), (0, 1), (1, 1))])
+    picked = PT.spread(blobs, 4, np.random.default_rng(1))
+    assert len(set(picked)) == 4
+    assert sorted(i // 30 for i in picked) == [0, 1, 2, 3]   # one from each blob
+
+
+def test_the_targets_file_holds_the_agreed_split():
+    """configs/pose_targets.toml (P3, the user's choices Dec 8): 10 test targets each its own run, 30 training ones
+    five to a run, disjoint, inside the bounds the policy may reach."""
+    from simgap.record import pose_targets as PT
+
+    if not PT.OUT.exists():
+        pytest.skip("configs/pose_targets.toml not written yet")
+    targets = P.load_targets(PT.OUT)
+    test = [t for t in targets if t.split == "test"]
+    train = [t for t in targets if t.split == "train"]
+    assert len(test) == PT.N_TEST and len(train) == PT.N_TRAIN
+    assert len({t.run for t in test}) == PT.N_TEST
+    assert all(sum(t.run == r for t in train) == PT.PER_RUN for r in {t.run for t in train})
+    assert not {t.q for t in test} & {t.q for t in train}
+    low, high = tasks.dash_bounds()
+    assert all((low <= np.array(t.q)).all() and (np.array(t.q) <= high).all() for t in targets)
+    assert P.runs(PT.OUT)[:2] == ["test-01", "test-02"] and P.load_targets(PT.OUT, run="train-2")[0].run == "train-2"

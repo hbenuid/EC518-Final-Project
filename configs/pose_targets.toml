@@ -1,0 +1,289 @@
+# P3: the pose reach's targets on the real arm (PLAN.md P3, docs/experiments.md E2), split before any policy
+# run is recorded. Written by `uv run python -m simgap.record.pose_targets` (seed 1); never by hand, and
+# never regenerated once a run has used it. Each target is a pose of the policy's joints in URDF radians
+# (base_yaw, shoulder_pitch, elbow_pitch, forearm_roll, wrist_pitch, wrist_roll); its tip pose is computed from
+# it. The comment under each gives the arm's degrees (the dashboard's) and the tip, for reading only.
+# 400 candidates, 375 clear with 10 deg slack; test targets at least 23 cm apart, every
+# training target at least 10 cm from every test target (orientation at 10 cm per rad).
+
+hold_s = 14.0
+
+[[target]]
+name = "test-01"
+split = "test"
+run = "test-01"
+q = [-1.322659, -0.522852, 0.352744, -1.119614, -1.770427, 4.148487]
+# arm deg -75.8, -104.5, 69.2, -64.1, -84.3, 58.8; tip at (-9.0, 19.1, 54.6) cm
+
+[[target]]
+name = "test-02"
+split = "test"
+run = "test-02"
+q = [0.918305, 0.006866, 0.260472, 0.905414, -2.416538, 3.315000]
+# arm deg 52.6, -134.8, 74.5, 51.9, -121.3, 11.0; tip at (5.2, -25.0, 38.1) cm
+
+[[target]]
+name = "test-03"
+split = "test"
+run = "test-03"
+q = [-1.139076, -1.608534, 1.910809, -1.871523, -2.357261, 3.843559]
+# arm deg -65.3, -42.2, -20.1, -107.2, -117.9, 41.3; tip at (-17.5, 1.6, 45.9) cm
+
+[[target]]
+name = "test-04"
+split = "test"
+run = "test-04"
+q = [-1.033592, 0.020556, 0.462145, 1.464660, -1.679734, 2.797087]
+# arm deg -59.2, -135.6, 62.9, 83.9, -79.1, -18.6; tip at (26.3, 21.4, 46.6) cm
+
+[[target]]
+name = "test-05"
+split = "test"
+run = "test-05"
+q = [1.015878, -1.398975, 1.393772, -2.690312, -0.426302, 3.211781]
+# arm deg 58.2, -54.3, 9.6, -154.1, -7.3, 5.1; tip at (5.9, -5.8, 58.3) cm
+
+[[target]]
+name = "test-06"
+split = "test"
+run = "test-06"
+q = [0.388311, -0.601585, 1.327122, -1.087829, -1.443713, 4.155706]
+# arm deg 22.2, -99.9, 13.4, -62.3, -65.6, 59.2; tip at (31.0, -1.1, 39.2) cm
+
+[[target]]
+name = "test-07"
+split = "test"
+run = "test-07"
+q = [-0.675758, 0.144059, 0.562820, -0.558743, -2.243593, 3.276152]
+# arm deg -38.7, -142.7, 57.2, -32.0, -111.4, 8.8; tip at (17.9, 25.0, 25.3) cm
+
+[[target]]
+name = "test-08"
+split = "test"
+run = "test-08"
+q = [-0.282783, -1.736907, 1.640639, 1.209136, -0.753598, 3.345981]
+# arm deg -16.2, -34.9, -4.6, 69.3, -26.0, 12.8; tip at (-1.3, -1.2, 58.4) cm
+
+[[target]]
+name = "test-09"
+split = "test"
+run = "test-09"
+q = [-0.621000, -1.232659, 1.578646, 1.044213, -1.964959, 3.345777]
+# arm deg -35.6, -63.8, -1.0, 59.8, -95.4, 12.8; tip at (14.4, -4.4, 44.4) cm
+
+[[target]]
+name = "test-10"
+split = "test"
+run = "test-10"
+q = [0.453334, -1.764643, 1.777912, -1.612854, -1.652540, 3.220202]
+# arm deg 26.0, -33.3, -12.5, -92.4, -77.5, 5.6; tip at (4.5, 14.2, 49.8) cm
+
+[[target]]
+name = "train-01"
+split = "train"
+run = "train-1"
+q = [-0.971410, -0.699425, 2.154402, 1.362776, -0.325688, 2.562062]
+# arm deg -55.7, -94.3, -34.0, 78.1, -1.5, -32.1; tip at (13.1, 29.3, 25.7) cm
+
+[[target]]
+name = "train-02"
+split = "train"
+run = "train-1"
+q = [-0.177582, -0.871310, 2.244599, -1.130368, -1.585883, 3.525484]
+# arm deg -10.2, -84.5, -39.2, -64.8, -73.7, 23.1; tip at (17.1, 15.5, 23.1) cm
+
+[[target]]
+name = "train-03"
+split = "train"
+run = "train-1"
+q = [0.290271, -1.965650, 1.993549, -2.704548, -1.933588, 3.426734]
+# arm deg 16.6, -21.8, -24.8, -155.0, -93.6, 17.4; tip at (-12.5, 13.6, 53.4) cm
+
+[[target]]
+name = "train-04"
+split = "train"
+run = "train-1"
+q = [-1.532870, -1.112128, 1.813402, 1.472219, -0.562176, 4.024733]
+# arm deg -87.8, -70.7, -14.5, 84.4, -15.1, 51.7; tip at (-1.6, 24.3, 47.8) cm
+
+[[target]]
+name = "train-05"
+split = "train"
+run = "train-1"
+q = [0.815063, -1.242050, 2.358280, 2.234517, -1.300207, 2.951345]
+# arm deg 46.7, -63.2, -45.7, 128.0, -57.4, -9.8; tip at (12.5, -20.2, 39.6) cm
+
+[[target]]
+name = "train-06"
+split = "train"
+run = "train-2"
+q = [0.224096, -1.269754, 0.109997, 0.109236, -2.208819, 1.962629]
+# arm deg 12.8, -61.7, 83.1, 6.3, -109.4, -66.4; tip at (-8.3, 0.2, 51.7) cm
+
+[[target]]
+name = "train-07"
+split = "train"
+run = "train-2"
+q = [0.137080, -1.498896, 1.870207, -2.096904, -1.511301, 2.960853]
+# arm deg 7.9, -48.5, -17.7, -120.1, -69.5, -9.3; tip at (8.4, 11.7, 53.4) cm
+
+[[target]]
+name = "train-08"
+split = "train"
+run = "train-2"
+q = [-1.429785, -0.673956, 1.651157, 0.973526, -0.654015, 3.316380]
+# arm deg -81.9, -95.8, -5.2, 55.8, -20.3, 11.1; tip at (4.4, 33.5, 39.5) cm
+
+[[target]]
+name = "train-09"
+split = "train"
+run = "train-2"
+q = [-1.071504, -1.115527, 0.430685, 1.237822, -1.782636, 2.265001]
+# arm deg -61.4, -70.5, 64.7, 70.9, -85.0, -49.1; tip at (6.2, -13.8, 57.7) cm
+
+[[target]]
+name = "train-10"
+split = "train"
+run = "train-2"
+q = [0.669767, -0.985902, 1.093604, 2.377347, -0.135255, 2.468496]
+# arm deg 38.4, -77.9, 26.8, 136.2, 9.4, -37.5; tip at (17.7, -3.9, 57.7) cm
+
+[[target]]
+name = "train-11"
+split = "train"
+run = "train-3"
+q = [1.394936, -0.484176, 1.964406, -2.077714, -1.131375, 2.033894]
+# arm deg 79.9, -106.7, -23.1, -119.0, -47.7, -62.4; tip at (14.7, -31.6, 24.7) cm
+
+[[target]]
+name = "train-12"
+split = "train"
+run = "train-3"
+q = [-0.902232, -1.116706, 0.847933, 0.704694, -0.917855, 3.558068]
+# arm deg -51.7, -70.4, 40.8, 40.4, -35.4, 25.0; tip at (4.1, 1.3, 64.8) cm
+
+[[target]]
+name = "train-13"
+split = "train"
+run = "train-3"
+q = [-0.483888, -1.614202, 0.810452, 0.397976, -1.149710, 2.844334]
+# arm deg -27.7, -41.9, 43.0, 22.8, -48.7, -15.9; tip at (-12.5, -9.8, 59.5) cm
+
+[[target]]
+name = "train-14"
+split = "train"
+run = "train-3"
+q = [-0.200469, 0.201964, 0.440148, 0.750184, -1.982166, 2.735392]
+# arm deg -11.5, -146.0, 64.2, 43.0, -96.4, -22.2; tip at (34.8, -2.8, 30.3) cm
+
+[[target]]
+name = "train-15"
+split = "train"
+run = "train-3"
+q = [-1.221644, -0.771095, 0.992074, 1.282935, -0.709526, 2.961227]
+# arm deg -70.0, -90.2, 32.6, 73.5, -23.5, -9.2; tip at (7.1, 19.5, 61.0) cm
+
+[[target]]
+name = "train-16"
+split = "train"
+run = "train-4"
+q = [1.300151, -0.150257, 0.418113, 0.803247, -1.628331, 2.442858]
+# arm deg 74.5, -125.8, 65.5, 46.0, -76.2, -38.9; tip at (-0.2, -31.8, 45.9) cm
+
+[[target]]
+name = "train-17"
+split = "train"
+run = "train-4"
+q = [1.091594, -1.233426, 2.077453, -0.548949, -1.569213, 2.363701]
+# arm deg 62.5, -63.7, -29.6, -31.5, -72.8, -43.5; tip at (13.9, -12.3, 29.4) cm
+
+[[target]]
+name = "train-18"
+split = "train"
+run = "train-4"
+q = [1.487733, -0.821333, 0.591896, 1.763895, -1.313600, 3.620259]
+# arm deg 85.2, -87.4, 55.5, 101.1, -58.1, 28.5; tip at (-7.2, -3.8, 65.9) cm
+
+[[target]]
+name = "train-19"
+split = "train"
+run = "train-4"
+q = [-0.635244, -1.226856, 1.501697, -0.239566, -0.938645, 2.860363]
+# arm deg -36.4, -64.1, 3.4, -13.7, -36.6, -15.0; tip at (13.2, 11.2, 52.2) cm
+
+[[target]]
+name = "train-20"
+split = "train"
+run = "train-4"
+q = [0.288117, -1.816986, 2.083068, 0.054074, -1.115907, 3.715360]
+# arm deg 16.5, -30.3, -29.9, 3.1, -46.8, 34.0; tip at (9.8, -3.3, 43.1) cm
+
+[[target]]
+name = "train-21"
+split = "train"
+run = "train-5"
+q = [0.688183, -1.713498, 1.207969, 1.362020, -0.197323, 2.531177]
+# arm deg 39.4, -36.2, 20.2, 78.0, 5.8, -33.9; tip at (-8.2, 16.4, 60.6) cm
+
+[[target]]
+name = "train-22"
+split = "train"
+run = "train-5"
+q = [0.174220, -0.394198, 1.279042, -1.628081, -2.257018, 3.356853]
+# arm deg 10.0, -111.8, 16.1, -93.3, -112.2, 13.4; tip at (24.3, 12.9, 40.6) cm
+
+[[target]]
+name = "train-23"
+split = "train"
+run = "train-5"
+q = [-0.387411, -1.777641, 1.709922, -1.151456, -1.523003, 3.647125]
+# arm deg -22.2, -32.6, -8.6, -66.0, -70.1, 30.1; tip at (-3.6, 11.4, 48.5) cm
+
+[[target]]
+name = "train-24"
+split = "train"
+run = "train-5"
+q = [0.969500, -0.631363, 0.554332, -2.078959, -1.610682, 2.386848]
+# arm deg 55.5, -98.2, 57.6, -119.1, -75.1, -42.1; tip at (15.7, 1.1, 62.9) cm
+
+[[target]]
+name = "train-25"
+split = "train"
+run = "train-5"
+q = [-0.596558, -1.572182, 0.541042, 2.616911, -0.283854, 3.034338]
+# arm deg -34.2, -44.3, 58.4, 149.9, 0.9, -5.0; tip at (-23.7, -9.2, 59.1) cm
+
+[[target]]
+name = "train-26"
+split = "train"
+run = "train-6"
+q = [1.077210, -0.435121, 1.459270, 0.685809, -0.096009, 2.750693]
+# arm deg 61.7, -109.5, 5.8, 39.3, 11.6, -21.3; tip at (22.2, -30.2, 43.4) cm
+
+[[target]]
+name = "train-27"
+split = "train"
+run = "train-6"
+q = [1.513978, -0.997859, 1.438173, 1.377607, -1.104144, 2.357870]
+# arm deg 86.7, -77.2, 7.0, 78.9, -46.1, -43.8; tip at (-4.3, -21.0, 53.8) cm
+
+[[target]]
+name = "train-28"
+split = "train"
+run = "train-6"
+q = [0.283028, -1.424681, 0.168900, 1.303741, -2.531990, 3.470486]
+# arm deg 16.2, -52.8, 79.7, 74.7, -127.9, 19.9; tip at (-23.6, -6.3, 39.7) cm
+
+[[target]]
+name = "train-29"
+split = "train"
+run = "train-6"
+q = [1.462239, -0.374383, 1.967316, 1.476403, -0.871190, 4.101240]
+# arm deg 83.8, -113.0, -23.3, 84.6, -32.8, 56.1; tip at (1.6, -34.6, 19.4) cm
+
+[[target]]
+name = "train-30"
+split = "train"
+run = "train-6"
+q = [-0.825120, -0.011650, 0.752983, 2.735548, -1.710527, 2.569532]
+# arm deg -47.3, -133.7, 46.3, 156.7, -80.9, -31.7; tip at (24.1, 23.0, 54.0) cm

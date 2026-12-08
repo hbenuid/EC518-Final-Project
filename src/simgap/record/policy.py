@@ -70,6 +70,10 @@ TRACK_DEG = 10.0    # the most any joint may stray from the preview (the user's 
 LAG_S = 2.0         # the real arm may be this far behind the preview ...
 LEAD_S = 0.5        # ... or this far ahead, and still be on its path
 VEL_TAU = 0.03      # s, the encoder velocity's low-pass: about 1.5 policy steps
+# The load a run may reach, over what holding its start takes (HOLD_MARGIN at least). The user's call, Dec 8: from the
+# preset (82 % of the shoulder's cap), the DR policy's way back to it peaks at 84-86 % (posedash_dr_s2, P3's runs),
+# so a policy run may go 4 % over its start, against E1's 1 % (safety.LOAD_TOLERANCE): 86.4 % from the preset.
+LOAD_TOLERANCE = 0.04
 CMD_TIMEOUT_S = 0.05   # how long a step waits for the boards to accept its 0xF5s (robotic_arm's default is 1 s)
 DRY_BANK = 64       # bank poses dry runs draw targets from (the whole bank takes minutes to build)
 SPLITS = ("train", "test", "none")
@@ -89,6 +93,7 @@ class Target:
     hold_s: float = HOLD_S
     split: str = "none"
     q: tuple[float, ...] | None = None               # URDF rad of JOINTS: the pose it came from, if given as one
+    run: str = ""                                    # the run it belongs to (configs/pose_targets.toml)
 
 
 class Kinematics:
@@ -108,19 +113,20 @@ class Kinematics:
         mujoco.mj_kinematics(self.model, d)
         return d.site_xpos[self.site].copy(), d.site_xmat[self.site].copy()
 
-    def target(self, name: str, q, hold_s: float = HOLD_S, split: str = "none") -> Target:
+    def target(self, name: str, q, hold_s: float = HOLD_S, split: str = "none", run: str = "") -> Target:
         pos, mat = self.tip(q)
         quat = np.empty(4)
         mujoco.mju_mat2Quat(quat, mat)
         return Target(name, tuple(map(float, pos)), tuple(map(float, quat)), float(hold_s), split,
-                      tuple(map(float, q)))
+                      tuple(map(float, q)), run)
 
 
-def load_targets(path: Path, split: str | None = None, only: str | None = None) -> list[Target]:
+def load_targets(path: Path, split: str | None = None, only: str | None = None, run: str | None = None) -> list[Target]:
     """The targets of a TOML file (P3 writes configs/pose_targets.toml), in its order: `[[target]]` tables, each a
-    `name`, a `split` (train / test), and either `q` (URDF rad of JOINTS, as `tasks.pose_dash_bank` holds them) or
-    `pos` (m) and `quat` (w x y z). An optional top-level `hold_s` is every target's hold unless one gives its own.
-    `split`, `only`: keep that split, or the names containing `only`."""
+    `name`, a `split` (train / test), an optional `run`, and either `q` (URDF rad of JOINTS, as
+    `tasks.pose_dash_bank` holds them) or `pos` (m) and `quat` (w x y z). An optional top-level `hold_s` is every
+    target's hold unless one gives its own. `split`, `only`, `run`: keep that split, the names containing `only`,
+    that run."""
     with Path(path).open("rb") as f:
         cfg = tomllib.load(f)
     default_hold = float(cfg.get("hold_s", HOLD_S))
@@ -133,16 +139,24 @@ def load_targets(path: Path, split: str | None = None, only: str | None = None) 
             if len(t["q"]) != len(JOINTS):
                 raise ValueError(f"{t['name']}: q needs {len(JOINTS)} angles ({', '.join(JOINTS)})")
             kin = kin or Kinematics()
-            target = kin.target(t["name"], t["q"], hold, t.get("split", "none"))
+            target = kin.target(t["name"], t["q"], hold, t.get("split", "none"), t.get("run", ""))
         else:
             target = Target(t["name"], tuple(map(float, t["pos"])), tuple(map(float, t["quat"])), hold,
-                            t.get("split", "none"))
+                            t.get("split", "none"), run=t.get("run", ""))
         out.append(target)
-    out = [t for t in out if (split is None or t.split == split) and (only is None or only in t.name)]
+    out = [t for t in out if (split is None or t.split == split) and (only is None or only in t.name)
+           and (run is None or t.run == run)]
     if not out:
         raise ValueError(f"no targets in {path}" + (f" with split {split}" if split else "")
-                         + (f" named *{only}*" if only else ""))
+                         + (f" named *{only}*" if only else "") + (f" in run {run}" if run else ""))
     return out
+
+
+def runs(path: Path) -> list[str]:
+    """The runs a targets file names, in its order."""
+    with Path(path).open("rb") as f:
+        cfg = tomllib.load(f)
+    return list(dict.fromkeys(t["run"] for t in cfg.get("target", []) if t.get("run")))
 
 
 def bank_targets(n: int, seed: int = 1, hold_s: float = HOLD_S) -> list[Target]:
@@ -441,14 +455,14 @@ def _pool(sessions) -> ProcessPoolExecutor:
 
 def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True) -> PreviewCheck:
     """Every pose of the preview, as `safety` checks a route's: inside the dashboard's Min / Max and held, every
-    pose, with the load capped as for a move from where the run starts; and clear of the table and itself (5 cm,
+    pose, the load capped at LOAD_TOLERANCE over where the run starts; and clear of the table and itself (5 cm,
     1 cm) with the driven joints 10 deg either side too, a pose every STEP_DEG of any joint's motion and each
     target's last. The slack matches TRACK_DEG: a run that is not stopped stays within it of these poses. The
     clearances are measured in CHECK_WORKERS processes (`workers`), about 4 s a pose in one."""
     t_start = time.monotonic()
     settings = checker.settings
     poses = [to_arm(settings, q) for q in prev.q]
-    cap = max(C.HOLD_MARGIN, checker.load_share(poses[0]) + safety.LOAD_TOLERANCE)
+    cap = max(C.HOLD_MARGIN, checker.load_share(poses[0]) + LOAD_TOLERANCE)
     out = PreviewCheck()
     bad: dict[int, list[str]] = {}
     ends = set(np.flatnonzero(np.diff(prev.segment)).tolist()) | {len(poses) - 1}
@@ -488,7 +502,7 @@ def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True) 
 def with_back(targets: Sequence[Target], start_q, kin: Kinematics | None = None) -> list[Target]:
     """`targets`, then the pose the arm started in as a last target named "back" (the same split): the policy brings
     the arm back, and the preview, its check and the stray stop cover that too."""
-    back = (kin or Kinematics()).target("back", start_q, HOLD_S, targets[-1].split)
+    back = (kin or Kinematics()).target("back", start_q, HOLD_S, targets[-1].split, targets[-1].run)
     return [*targets, back]
 
 
@@ -676,12 +690,13 @@ def drive(arm, sessions: Mapping[str, object], policy: Callable[[np.ndarray], np
 # ---- the trial's files --------------------------------------------------------------------------------------------
 
 
-def trial_name(method: str, split: str, session_dir: Path) -> str:
-    """e2_pose_<method>_<split>_r<n>, numbered after those the session has."""
+def trial_name(method: str, label: str, session_dir: Path) -> str:
+    """e2_pose_<method>_<label>_r<n> (the label: the targets' run, else their split), numbered after those the
+    session has."""
     n = 1
-    while recorder.done(session_dir / f"e2_pose_{method}_{split}_r{n}"):
+    while recorder.done(session_dir / f"e2_pose_{method}_{label}_r{n}"):
         n += 1
-    return f"e2_pose_{method}_{split}_r{n}"
+    return f"e2_pose_{method}_{label}_r{n}"
 
 
 def save(trial_dir: Path, *, method: str, policy: Policy, prev: Preview, check: PreviewCheck, log: recorder.TrialLog,
@@ -768,7 +783,7 @@ def record(arm, sessions, policy: Policy, prev: Preview, check: PreviewCheck, se
     recorder.new_session(session_dir, [], arm, dry_run)
     if mocap is not None:
         recorder.add_to_session(session_dir, "mocap", mocap.info())
-    name = trial_name(method, prev.targets[0].split, session_dir)
+    name = trial_name(method, prev.targets[0].run or prev.targets[0].split, session_dir)
     run_dir = session_dir / "runs" / time.strftime("%Y-%m-%dT%H-%M-%S")
     step = {"index": 0, "kind": "policy", "name": name, "trial": name, "pose_deg": to_arm(settings, prev.q[0]),
             "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
@@ -836,7 +851,7 @@ def run(arm, sessions, policy: Policy, targets: Sequence[Target], session_dir: P
 
 def pick_targets(args) -> list[Target]:
     if args.targets:
-        return load_targets(Path(args.targets), args.split, args.only)
+        return load_targets(Path(args.targets), args.split, args.only, args.run)
     return bank_targets(args.bank, args.seed, args.hold)
 
 
@@ -918,6 +933,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--targets", help="a TOML of targets (P3's configs/pose_targets.toml)")
         p.add_argument("--split", choices=("train", "test"), help="only this split's targets")
         p.add_argument("--only", help="only targets whose name contains this")
+        p.add_argument("--run", help="only this run's targets (e.g. test-03, train-2)")
         p.add_argument("--bank", type=int, default=3, help="without --targets: this many bank targets (dry runs)")
         p.add_argument("--seed", type=int, default=1, help="which bank targets")
         p.add_argument("--hold", type=float, default=HOLD_S, help="bank targets' hold, s")

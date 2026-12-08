@@ -4,8 +4,9 @@ the arm as the encoders, OptiTrack and the sim preview see it, with a STOP.
     uv run python -m simgap.record.policy_app [--checkpoint runs/posedash_dr_s0/model_2999.pt]
         [--targets configs/pose_targets.toml]
 
-- **Pick** the policy (a checkpoint; empty: an untrained one, for dry runs), the targets (P3's TOML and a split;
-  empty: three of the task's own bank targets, for dry runs) and the session folder, then **Check**: the policy runs
+- **Pick** the policy (a checkpoint; empty: an untrained one, for dry runs), the targets (P3's
+  configs/pose_targets.toml and one of its runs: test-01 ... test-10, train-1 ... train-6; empty: three of the task's
+  own bank targets, for dry runs) and the session folder, then **Check**: the policy runs
   in sim from the dashboard's preset through the targets and back (`simgap.record.policy.plan`), and every pose of it
   is checked (the dashboard's limits, the torque, 5 cm off the table, 1 cm between parts, the driven joints 10 deg
   either side). The first check also starts the clearance workers and builds the policy: a minute or two.
@@ -69,7 +70,8 @@ class PolicyPlan:
 class PolicyApp(A.App):
     def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None):
         self.open_checkpoint = checkpoint if checkpoint is not None else newest_checkpoint()
-        self.open_targets = targets
+        default = REPO / "configs" / "pose_targets.toml"
+        self.open_targets = targets if targets is not None else (default if default.exists() else None)
         self.policies: dict[str, P.Policy] = {}
         self.preview_row: int | None = None       # during a run: the preview row the arm is closest to
         self.stray = np.zeros(len(P.JOINTS))
@@ -134,9 +136,11 @@ class PolicyApp(A.App):
         self.targets_entry = ttk.Entry(top, width=24)
         self.targets_entry.insert(0, str(self.open_targets or ""))
         self.targets_entry.pack(side="left", padx=4)
-        self.split = ttk.Combobox(top, values=("train", "test"), width=6, state="readonly")
-        self.split.set("train")
-        self.split.pack(side="left", padx=2)
+        ttk.Label(top, text="run").pack(side="left")
+        self.run_box = ttk.Combobox(top, width=9, state="readonly")
+        self.run_box.pack(side="left", padx=2)
+        self.targets_entry.bind("<FocusOut>", lambda _e: self._runs())
+        self._runs()
         ttk.Label(top, text="method").pack(side="left", padx=(6, 0))
         self.method = ttk.Entry(top, width=8)
         self.method.insert(0, "dr")
@@ -213,23 +217,34 @@ class PolicyApp(A.App):
         self.log.pack(side="left", fill="both", expand=True)
         lsb.pack(side="left", fill="y")
 
+    def _runs(self) -> None:
+        """The runs of the targets file named, in the run list (kept if still there, else the first)."""
+        text = self.targets_entry.get().strip()
+        try:
+            names = P.runs(Path(text).expanduser()) if text else []
+        except (OSError, ValueError):
+            names = []
+        self.run_box.configure(values=names)
+        if self.run_box.get() not in names:
+            self.run_box.set(names[0] if names else "")
+
     def _controls(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
         for w in (self.check_btn, self.run_btn, self.session, self.ckpt, self.targets_entry, self.method,
                   self.move_only):
             w.configure(state=state)
-        self.split.configure(state="readonly" if enabled else "disabled")
+        self.run_box.configure(state="readonly" if enabled else "disabled")
 
     # ---- the plan ----------------------------------------------------------------------------------------------------
 
     def picked(self) -> tuple[str, str, str, tuple[str, ...] | None]:
-        """What the window names: the checkpoint, the targets file, the split, the joints that move (None: all). Read
+        """What the window names: the checkpoint, the targets file, its run, the joints that move (None: all). Read
         on the main thread (Tk's rule), then handed to the worker threads."""
         move = tuple(j.strip() for j in self.move_only.get().split(",") if j.strip())
         unknown = [j for j in move if j not in P.JOINTS]
         if unknown:
             raise ValueError(f"move only: no joint {', '.join(unknown)} (one of {', '.join(P.JOINTS)})")
-        return self.ckpt.get().strip(), self.targets_entry.get().strip(), self.split.get(), move or None
+        return self.ckpt.get().strip(), self.targets_entry.get().strip(), self.run_box.get(), move or None
 
     def policy(self, checkpoint: str) -> P.Policy:
         """The checkpoint's policy, built once (it builds the task's env)."""
@@ -238,9 +253,9 @@ class PolicyApp(A.App):
         return self.policies[checkpoint]
 
     @staticmethod
-    def targets(path: str, split: str) -> list[P.Target]:
+    def targets(path: str, run: str) -> list[P.Target]:
         if path:
-            return P.load_targets(Path(path).expanduser(), split)
+            return P.load_targets(Path(path).expanduser(), run=run or None)
         return P.bank_targets(3)
 
     def checker_for(self, what: str = "") -> safety.Checker:
@@ -255,9 +270,10 @@ class PolicyApp(A.App):
         self._controls(False)
         self.playing = False
         self.set_status("building the policy and previewing from the preset (a minute or two the first time) ...")
+        self._runs()
         back = self.back.get()
         try:
-            checkpoint, path, split, moving = self.picked()
+            checkpoint, path, run, moving = self.picked()
         except ValueError as e:
             self.q.put(("error", str(e)))
             self.q.put(("idle",))
@@ -266,7 +282,7 @@ class PolicyApp(A.App):
         def work() -> None:
             try:
                 policy = self.policy(checkpoint)
-                targets = self.targets(path, split)
+                targets = self.targets(path, run)
                 prev, check = P.plan(policy, targets, {j: 0.0 for j in P.JOINTS}, self.settings, self.checker_for(),
                                      back, moving=moving)
                 self.q.put(("plan", PolicyPlan(prev, check)))
@@ -386,11 +402,11 @@ class PolicyApp(A.App):
         self.worker.start()
 
     def _run_policy(self, session_dir: Path, dry: bool, with_mocap: bool, method: str, back: bool, checkpoint: str,
-                    path: str, split: str, moving: tuple[str, ...] | None) -> None:
+                    path: str, run: str, moving: tuple[str, ...] | None) -> None:
         post = self.q.put
         say = lambda text: post(("say", text))   # noqa: E731
         try:
-            policy, targets = self.policy(checkpoint), self.targets(path, split)
+            policy, targets = self.policy(checkpoint), self.targets(path, run)
             with robot.connect(dry_run=dry, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
                 sessions = e1.sessions_for(arm)
                 read = arm.read_positions(list(safety.ARM_JOINTS), timeout=0.3)
@@ -557,7 +573,9 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--checkpoint", type=Path, help="the policy (default: the newest runs/posedash_dr*/model_*.pt)")
-    parser.add_argument("--targets", type=Path, help="P3's targets file (default: bank targets, dry runs only)")
+    parser.add_argument("--targets", type=Path,
+                        help="the targets file (default: configs/pose_targets.toml if there, else bank targets for dry "
+                             "runs)")
     args = parser.parse_args()
     root = tk.Tk()
     PolicyApp(root, args.checkpoint, args.targets)
