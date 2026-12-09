@@ -71,7 +71,9 @@ to Parquet only if multi-session queries get slow.
   the uncertainty is visible. With auto-reports (0x01) or SocketCAN (D7), `t_ns` is the frame's kernel receive
   timestamp. With slcan, python-can stamps `time.time()` after the USB path, which is worse but on the same clock.
 - **OptiTrack**: `t_ns` is the time the logging PC received the pose from the lab's MQTT broker (`docs/mocap.md`).
-  The bridge's latency is not in the stream, so the sync move below measures the offset between the two streams.
+  The relay delivers in bursts, so analysis dates each pose by Motive's own frame time instead, put on this clock by
+  the trial's least-delayed frame; the sync move below measures what is left (12–13 ms in Lab 1, `docs/mocap.md`
+  "Timing").
 - **No clock steps during a session.** chrony may slew the clock but not step it. Check with `chronyc tracking`
   before recording, and keep `makestep` limited to boot.
 - **Check every session**: each session starts with a sync move, a sharp ~10° step on base_yaw. Cross-correlating

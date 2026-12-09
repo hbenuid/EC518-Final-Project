@@ -12,6 +12,10 @@ Registered tasks, for each controlled joint of the default variant:
 - ArmReachPose, ArmReachPose-DR: position and orientation, on the "all" arm with the wrist driven
 - ArmReachPoseDash, ArmReachPoseDash-DR: the pose reach under the real arm's rules (PLAN.md P2), the one run on the arm
 - ArmReachPoseDash10, ArmReachPoseDash10-DR: the same, the policy deciding 10 times a second instead of 50
+- ArmDeltaAction: ASAP's delta action model, fitted to the arm's recorded runs (M3, `simgap.methods.delta`); its clips
+  from `--env_overrides='{"clips": "runs/delta/<clips>.npz"}'`, by default `delta.CLIPS`
+- ArmReachPoseDash10-DR-Delta, ArmReachPoseDash-DR-Delta: ArmReachPoseDash(10)-DR with a frozen delta model in the
+  loop, for fine-tuning (P7, `simgap.methods.finetune`), named with `--env_overrides='{"delta_policy": "..."}'`
 """
 
 import dataclasses
@@ -21,6 +25,7 @@ from absl import app
 from mujoco_playground._src.rl import env_registry  # private API: bump Playground only on purpose (docs/sim.md)
 from mujoco_playground.rl.rsl_rl import rsl_config
 
+from simgap.methods import delta, finetune
 from simgap.sim import tasks
 
 
@@ -78,12 +83,30 @@ class PoseRunnerCfg(ReachRunnerCfg):
     experiment_name: str = "ArmReachPose"
 
 
+@dataclasses.dataclass
+class DeltaRunnerCfg(rsl_config.RslRlOnPolicyRunnerCfg):
+    """The delta action model: [2]'s actor-critic, an MLP of 512, 256 and 128 ELU units, at its 1e-3 learning rate."""
+
+    nworld: int = 4096
+    max_iterations: int = 1000
+    num_steps_per_env: int = 24
+    save_interval: int = 100
+    experiment_name: str = "ArmDeltaAction"
+    obs_groups: dict[str, list[str]] = dataclasses.field(
+        default_factory=lambda: {"actor": ["policy"], "critic": ["policy"]}
+    )
+
+    def __post_init__(self):
+        _ppo(self, hidden=(512, 256, 128), init_std=0.3)
+
+
 def task_ids() -> list[str]:
     ids = []
     for joint in tasks.controlled_joints():
         ids += [f"ArmJointTrack-{joint}", f"ArmJointTrack-{joint}-DR"]
     return ids + ["ArmReach3", "ArmReach3-DR", "ArmReachPose", "ArmReachPose-DR", "ArmReachPoseDash",
-                  "ArmReachPoseDash-DR", "ArmReachPoseDash10", "ArmReachPoseDash10-DR"]
+                  "ArmReachPoseDash-DR", "ArmReachPoseDash10", "ArmReachPoseDash10-DR", "ArmDeltaAction",
+                  "ArmReachPoseDash-DR-Delta", "ArmReachPoseDash10-DR-Delta"]
 
 
 def register() -> None:
@@ -92,7 +115,14 @@ def register() -> None:
         if env_id in env_registry._REGISTRY:  # its only lookup, get(), raises for a missing id
             continue
         dr = env_id.endswith("-DR")
-        if env_id.startswith("ArmJointTrack-"):
+        if env_id == "ArmDeltaAction":
+            env_registry.register(env_id, DeltaRunnerCfg(), delta.delta_env)
+        elif env_id.endswith("-DR-Delta"):
+            slow = env_id.startswith("ArmReachPoseDash10")
+            env_fn = functools.partial(finetune.pose_delta_env, dr=True,
+                                       policy_dt=tasks.DASH_SLOW_DT if slow else tasks.C.POLICY_DT)
+            env_registry.register(env_id, PoseRunnerCfg(experiment_name=env_id), env_fn)
+        elif env_id.startswith("ArmJointTrack-"):
             joint = env_id.removeprefix("ArmJointTrack-").removesuffix("-DR")
             env_fn = functools.partial(tasks.joint_track_env, joint=joint, dr=dr)
             env_registry.register(env_id, JointTrackRunnerCfg(experiment_name=env_id), env_fn)

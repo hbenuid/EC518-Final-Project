@@ -99,27 +99,57 @@ where they share a design.
 - On the real G1 only the 4 ankle DoFs were corrected, from **100 motion clips**. The paper says the full 23-DoF model
   would need over 400.
 
-**What is implemented here.**
+**What is implemented here** (Dec 9; the design choices are the user's, Dec 8–9).
 - ASAP's code is PyTorch/IsaacGym humanoid infrastructure (HumanoidVerse). Its MuJoCo backend is referenced in config
   but missing from the repo, and the script that turns real logs into its motion files was never released (issues #68,
   #90, #104). Porting it would cost more than rewriting the small core. *[ours]* So the core is reimplemented in
-  Playground:
-  1. `DeltaAction` env: reset to a recorded real (θ, θ̇) at a random time, apply `a_real[t] + Δ`, and reward closeness
-     to the recorded θ, θ̇ over a 1 s horizon, minus an action-norm penalty. RSL-RL's PPO trains it, through
-     Playground 1.0.1's trainer, which is PyTorch like ASAP's own code.
-  2. A wrapper that adds a frozen Δ to a task env's actions. PPO resumes from the pretrained policy's parameters.
+  Playground, trained by RSL-RL's PPO through Playground 1.0.1's trainer (PyTorch, like ASAP's own code):
+  1. **The clips** (`simgap.methods.delta_data`): the DR policy's 30 training runs of Lab 1 (`data/2026-12-08_e2`, two
+     rounds of 15 runs of 5 targets: 150 target clips, 35 min). a_real is what the boards were told, replayed through
+     the sim's ramp (`simgap.record.replay`): the servo's target every physics step. θ_real is OptiTrack's angle
+     (`simgap.mocap.angles`), on the encoders' clock (`docs/mocap.md`, "Timing"), read every 10 ms; θ and θ̇ are a
+     local quadratic fit over 90 ms (Savitzky–Golay). Gaps up to 50 ms are bridged. Motive's misreads are not valid:
+     a pair of bodies more than 5° off its two axes, or a joint more than 10° from where OptiTrack usually puts it
+     against its encoder in that run (Motive fitted the forearm 17° off in roll for 8 s at the end of train-1, at
+     0.8 mm tracking error).
+  2. **`ArmDeltaAction`** (`simgap.methods.delta`): each episode resets to a recorded (θ_real, θ̇_real) at a random
+     moment, then replays a_real + Δ for **1 s**, Δ held over each 20 ms step and scaled to ±0.2 rad (11.5°). Reward:
+     closeness to θ_real (Gaussian kernels at 8°, 3° and 1°, averaged over the joints OptiTrack saw) and to θ̇_real
+     (10 °/s, weight 0.5), minus **ASAP's code's** action-norm penalty, −0.1·(exp‖a‖ − 1), and *[ours]* −0.1·‖Δa‖²
+     against a jittery Δ. The actor-critic is [2]'s: MLP 512-256-128, ELU, lr 1e-3. π_Δ sees the corrected joints'
+     θ, θ̇, a_real at the step's start, and its last action.
+  3. **`ArmReachPoseDash10-DR-Delta`** (`simgap.methods.finetune`), for P7: the DR task with the frozen Δ (π_Δ's mean)
+     between the driver's ramp and the servo, recomputed every 20 ms as in the DeltaAction env, at the same scale.
+     PPO resumes from the DR policy. The policy is deployed without Δ.
+- **Where Δ goes: after the driver's ramp** (the user's call, Dec 8). [2] adds Δ to the PD target; here the PD target
+  is the ramp's output, so Δ is added there, not to the policy's speed action, which the dead zone and the ramp would
+  filter.
+- **The policy observes the encoders, in sim too** (the user's call, Dec 8). *[ours]* In fine-tuning, the policy sees
+  each joint's angle minus its Δ, and the tip error from those angles, as the live loop works them out on the arm from
+  the encoders. [2] needs no such step: its joint encoders are its real state. Here the real state is OptiTrack's, and
+  the shoulder and elbow sit about 5.5° from their encoders in the clips: a policy that observed the sim's own angles
+  would stop where the encoders say the target is, and keep that gap.
+- **Five joints, not six** (the user's call, Dec 9). wrist_roll's drive slipped in Lab 1: in DR train-1 to train-5 of
+  round 1 OptiTrack saw the gripper turn 63–96 % of the encoder's motion, and from train-6 of round 1 to the end of the
+  session, not at all, while the encoder turned 30–134° a run (`PLAN.md`). Δ leaves wrist_roll alone and does not see
+  it; in the DeltaAction env it is held at its target from the episode's start. It cannot move the tip's position,
+  which lies on its axis, only the roll of its orientation.
 - **M2 vs M3 is only the recorded state.** The same rollouts and the same actions are used, with
-  `θ_real = q_enc` for M2 and `θ_real = q_mocap` for M3 (`docs/experiments.md`). θ̇ is a filtered finite difference of
-  whichever angle is used. This is H3. [2] warns that Δ can correct only what the recorded state shows, which is exactly
-  the encoder version's limitation, and why M2 was dropped (above).
-- The state is (θ, θ̇) of the driven joints. The arm is fixed-base, so [2]'s motion-capture requirement for the base
-  state goes away. Motion capture is used here as ground truth for the joints instead.
+  `θ_real = q_enc` for M2 and `θ_real = q_mocap` for M3 (`docs/experiments.md`). This is H3. [2] warns that Δ can
+  correct only what the recorded state shows, which is exactly the encoder version's limitation, and why M2 was dropped
+  (above).
+- The arm is fixed-base, so [2]'s motion-capture requirement for the base state goes away. Motion capture is used here
+  as ground truth for the joints instead.
+- **The gap Δ starts from** (Dec 9, the 30 training runs): OptiTrack minus encoder, mean, URDF degrees: base_yaw +0.3,
+  shoulder +5.6, elbow +5.4, forearm_roll +0.4, wrist_pitch +0.4. In the DeltaAction env with Δ = 0, the sim is a mean
+  2.9° from OptiTrack over the 1 s episodes: shoulder 5.4°, elbow 5.3°, forearm_roll 1.7°, wrist_pitch 1.2°,
+  base_yaw 0.8°.
 
-**Pitfalls in [2]'s code, to avoid.**
-- In open-loop training Δ is scaled by the action scale (0.25), but during fine-tuning it is added unscaled. Use one
-  scale in both.
-- The action-norm penalty differs between paper and code: the paper has `exp(−‖a‖) − 1` at −0.2, the code
-  `exp(‖a‖) − 1` at −0.1. Pick one and say which.
+**Pitfalls in [2]'s code, avoided.**
+- In open-loop training Δ is scaled by the action scale (0.25), but during fine-tuning it is added unscaled. Here one
+  scale, `delta.DELTA_SCALE`, serves both.
+- The action-norm penalty differs between paper and code: the paper has `exp(−‖a‖) − 1` at −0.2, which as printed pays
+  for larger actions, the code `exp(‖a‖) − 1` at −0.1. Here: the code's.
 
 **Fallback if PPO on Δ is unstable or the data too thin.** [3] reimplemented ASAP as a one-step fit,
 min E‖f_sim(s, π(s) + π_Δ(s)) − s′_real‖² with H = 1 ([3] Eq. 8, App. H). It reports that ASAP's residual "output
@@ -131,8 +161,7 @@ With position actuators the one-step problem is small enough to solve without gr
 
 If used, report it as the variant.
 
-**Data budget.** [2] used 100 clips for 4 DoF. *[ours]* Aim for about 50 training trials of 10–20 s per joint for the
-single-joint models. The reach models use the reach training rollouts plus the E1 trials.
+**Data budget.** [2] used 100 clips for 4 DoF. Lab 1 gives 150 target clips (35 min) for 5 joints.
 
 ## M4: actuator reality shaping [3]
 
