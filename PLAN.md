@@ -209,9 +209,20 @@ After the presentation:
       encoders' reading (angle minus Δ); PPO as ASAP; **five joints, wrist_roll left out**: its drive slipped (Status).
       OptiTrack's poses are dated by Motive's clock, 12–13 ms behind the encoders by the sync moves (`docs/mocap.md`).
       With Δ = 0 the sim is a mean 2.9° from OptiTrack over the env's 1 s episodes, the shoulder 5.4° and the elbow
-      5.3°. Training on SCC: `runs/delta_v1_s{0,1,2}`.
+      5.3°. Trained on SCC Dec 9 (`runs/delta_v1_s{0,1,2}`, 1000 iterations, 5 min each, level by iteration 200).
+      Each run replayed whole in sim from its commands (`simgap.analysis.delta_view`), RMS from OptiTrack over the 30
+      runs: original sim 3.46° (shoulder 5.96°, elbow 6.19°); with Δ 1.54–1.58° (shoulder 1.41–1.52°, elbow
+      2.10–2.44°). These are the runs Δ was fitted on; none were held out. **The user picked seed 2**
+      (`runs/delta_v1_s2/model_999.pt`, lowest on all three numbers, by 0.05° or less). `simgap.analysis.delta_video`
+      films a run with both sims as ghosts over the real arm.
 - [ ] P7 DR fine-tuned in sim with the frozen Δ, resuming from P2's DR policy (`posedash_v4b_dr_s0`). **Milestone 5**
       (Dec 12).
+      Dec 9, the user's call: the nominal policy is fine-tuned with Δ too (`posedash_v4b_s2`, in
+      `ArmReachPoseDash10-Delta`), beside DR (`ArmReachPoseDash10-DR-Delta`); M0 and M1 stay as they are. Both with
+      seed 2's Δ, 400 iterations from the picks' `model_799.pt` (the critic starts afresh), 3 seeds each on SCC:
+      `runs/posedash_v4b_dr_delta_s{0,1,2}` and `runs/posedash_v4b_delta_s{0,1,2}`. Before fine-tuning, the DR pick
+      settles 32 mm, 4.0° and 2.3 °/s from its targets in its own sim, and 70 mm, 12.0°, 2.9 °/s with Δ in the loop
+      (64 worlds, `simgap.sim.evaluate`): the sim's guess at what OptiTrack will score on the arm.
 - [ ] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack. First, wrist_roll's drive
       (belt, pulley, set screw): it slipped through Lab 1 (Status).
 - [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final

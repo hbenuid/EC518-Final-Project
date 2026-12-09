@@ -14,8 +14,9 @@ Registered tasks, for each controlled joint of the default variant:
 - ArmReachPoseDash10, ArmReachPoseDash10-DR: the same, the policy deciding 10 times a second instead of 50
 - ArmDeltaAction: ASAP's delta action model, fitted to the arm's recorded runs (M3, `simgap.methods.delta`); its clips
   from `--env_overrides='{"clips": "runs/delta/<clips>.npz"}'`, by default `delta.CLIPS`
-- ArmReachPoseDash10-DR-Delta, ArmReachPoseDash-DR-Delta: ArmReachPoseDash(10)-DR with a frozen delta model in the
-  loop, for fine-tuning (P7, `simgap.methods.finetune`), named with `--env_overrides='{"delta_policy": "..."}'`
+- ArmReachPoseDash10-DR-Delta, ArmReachPoseDash-DR-Delta, and without DR ArmReachPoseDash10-Delta,
+  ArmReachPoseDash-Delta: ArmReachPoseDash(10)(-DR) with a frozen delta model in the loop, for fine-tuning (P7,
+  `simgap.methods.finetune`), named with `--env_overrides='{"delta_policy": "..."}'`
 """
 
 import dataclasses
@@ -106,7 +107,8 @@ def task_ids() -> list[str]:
         ids += [f"ArmJointTrack-{joint}", f"ArmJointTrack-{joint}-DR"]
     return ids + ["ArmReach3", "ArmReach3-DR", "ArmReachPose", "ArmReachPose-DR", "ArmReachPoseDash",
                   "ArmReachPoseDash-DR", "ArmReachPoseDash10", "ArmReachPoseDash10-DR", "ArmDeltaAction",
-                  "ArmReachPoseDash-DR-Delta", "ArmReachPoseDash10-DR-Delta"]
+                  "ArmReachPoseDash-DR-Delta", "ArmReachPoseDash10-DR-Delta", "ArmReachPoseDash-Delta",
+                  "ArmReachPoseDash10-Delta"]
 
 
 def register() -> None:
@@ -117,9 +119,9 @@ def register() -> None:
         dr = env_id.endswith("-DR")
         if env_id == "ArmDeltaAction":
             env_registry.register(env_id, DeltaRunnerCfg(), delta.delta_env)
-        elif env_id.endswith("-DR-Delta"):
+        elif env_id.endswith("-Delta"):
             slow = env_id.startswith("ArmReachPoseDash10")
-            env_fn = functools.partial(finetune.pose_delta_env, dr=True,
+            env_fn = functools.partial(finetune.pose_delta_env, dr=env_id.endswith("-DR-Delta"),
                                        policy_dt=tasks.DASH_SLOW_DT if slow else tasks.C.POLICY_DT)
             env_registry.register(env_id, PoseRunnerCfg(experiment_name=env_id), env_fn)
         elif env_id.startswith("ArmJointTrack-"):
