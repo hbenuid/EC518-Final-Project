@@ -62,6 +62,26 @@ class Scorer:
         self.wrl_to_tool0 = R.inv(f0["wrist_roll_link"]) @ f0[self.fk.tool0[0]]
         self.site = np.array([*self.fk.tool0[1], 1.0])
 
+    def tips(self, session: Path, trial: str, a: int | None = None, b: int | None = None
+             ) -> tuple[np.ndarray, np.ndarray]:
+        """OptiTrack's tip (tool0) in the base's frame, m, (n, 3), and when each was true on the encoders' clock, ns,
+        (n,): every frame the tip was seen, or those in [a, b)."""
+        with np.load(session / trial / "mocap.npz") as f:
+            tm = A.pose_times(f["t_ns"], f["motive_timestamp"]) - MOTIVE_SHIFT_NS
+            body, pos, quat = f["body"], f["pos"], f["quat"]
+        rows = np.flatnonzero(body == "base")
+        base = R.mean_pose([R.pose(pos[i], quat[i]) for i in rows[:: max(1, len(rows) // 200)]]) @ self.reg.A["base"]
+        keep = (body == "tip") & np.isfinite(pos).all(1)
+        if a is not None:
+            keep &= tm >= a
+        if b is not None:
+            keep &= tm < b
+        rows = np.flatnonzero(keep)
+        to_base = R.inv(base)
+        tips = np.array([(to_base @ R.pose(pos[i], quat[i]) @ self.reg.A["tip"] @ self.wrl_to_tool0 @ self.site)[:3]
+                         for i in rows]).reshape(-1, 3)
+        return tips, tm[rows]
+
     def score(self, session: Path, trial: str) -> Score:
         meta = json.loads((session / trial / "meta.json").read_text())
         target = meta["targets"][0]
@@ -73,22 +93,14 @@ class Scorer:
         q = {j: A.encoder_urdf(rec, j, t) for j in R.ARM_JOINTS}
         enc = [np.linalg.norm((self.fk({j: q[j][i] for j in q})[self.fk.tool0[0]] @ self.site)[:3] - goal)
                for i in range(len(t))]
-        with np.load(session / trial / "mocap.npz") as f:
-            tm = A.pose_times(f["t_ns"], f["motive_timestamp"]) - MOTIVE_SHIFT_NS
-            body, pos, quat = f["body"], f["pos"], f["quat"]
-        rows = np.flatnonzero(body == "base")
-        base = R.mean_pose([R.pose(pos[i], quat[i]) for i in rows[:: max(1, len(rows) // 200)]]) @ self.reg.A["base"]
-        rows = np.flatnonzero((body == "tip") & (tm >= a) & (tm < b) & np.isfinite(pos).all(1))
-        to_base = R.inv(base)
-        tips = np.array([(to_base @ R.pose(pos[i], quat[i]) @ self.reg.A["tip"] @ self.wrl_to_tool0 @ self.site)[:3]
-                         for i in rows]).reshape(-1, 3)
+        tips, _ = self.tips(session, trial, a, b)
         real = spread = float("nan")
         if len(tips):
             real = 1e3 * float(np.median(np.linalg.norm(tips - goal, axis=1)))
             spread = 1e3 * float(np.sqrt(np.mean(np.sum((tips - tips.mean(0)) ** 2, axis=1))))
         m = TRIAL.fullmatch(trial)
         assert m is not None
-        return Score(session.name, trial, m["method"], m["run"], 1e3 * float(np.median(enc)), real, spread, len(rows))
+        return Score(session.name, trial, m["method"], m["run"], 1e3 * float(np.median(enc)), real, spread, len(tips))
 
 
 def scored_trials(session: Path, methods=METHODS) -> list[str]:
