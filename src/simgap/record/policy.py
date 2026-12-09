@@ -31,10 +31,12 @@ Safety (PLAN.md D12, AGENTS.md):
   preset), one at a time, at the dashboard's speed and ramp, as E1's moves into position do, not by the policy. It is
   checked from where the preview ends before anything moves, and again from where the arm really stops before it
   moves back (`come_back`); if that fails, nothing moves and the arm is brought back from the dashboard.
-- **While it runs**, the run stops (0xF7 to every board, `Strayed`) when the arm leaves the preview's path by more
-  than TRACK_DEG on any joint. The real arm may lag the sim, so its pose is compared with every preview pose from LAG_S
-  before to LEAD_S after the same moment, and the closest counts (`Preview.match`): an arm on the preview's path but
-  late passes; an arm off the path stops. Comparing at the same instant alone would trip at 15 deg/s on 0.7 s of lag.
+- **While it runs**, how far the arm is off the preview's path is measured every step and logged (`stray_deg`), but
+  it stops nothing (the user's call, Dec 8: where the sim arm is must not stop a recording run; train-2 had stopped
+  65 s in with the elbow 10 deg off a path the real arm took half a second sooner). `drive(track_deg=...)` still stops
+  a run (0xF7 to every board, `Strayed`) past that many degrees, for a caller that asks. The real arm may lag the sim,
+  so its pose is compared with every preview pose from LAG_S before to LEAD_S after the same moment, and the closest
+  counts (`Preview.match`). Without the stop, nothing keeps the arm within the check's 10 deg slack of the poses checked.
 - The recorder's silent-board stop (0.25 s) holds, and the window adds the OptiTrack guard (simgap.record.guard).
 
 Targets and time are wall-clock: each target is held `hold_s` seconds of real time, and the preview is matched by the
@@ -76,7 +78,7 @@ POLICY_ENV = "ArmReachPoseDash"
 JOINTS = tasks.POSE_JOINTS            # the policy's joints, in its observation's and action's order
 P = C.ATTACHMENT_PREFIX
 HOLD_S = 14.0       # each target's default hold: ArmReachPoseDash's moves take up to 12 s (simgap.sim.evaluate)
-TRACK_DEG = 10.0    # the most any joint may stray from the preview (the user's call, D12)
+TRACK_DEG = 10.0    # off the preview's path past this, a joint is outside the check's slack: shown, stops nothing
 LAG_S = 2.0         # the real arm may be this far behind the preview ...
 LEAD_S = 0.5        # ... or this far ahead, and still be on its path
 VEL_TAU = 0.03      # s, the encoder velocity's low-pass: about 1.5 policy steps
@@ -526,7 +528,7 @@ def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True,
     pose, the load capped at LOAD_TOLERANCE over where the run starts (or `load_from`, arm degrees: a group's preset);
     and clear of the table and itself (5 cm,
     1 cm) with the driven joints 10 deg either side too, a pose every STEP_DEG of any joint's motion and each
-    target's last. The slack matches TRACK_DEG: a run that is not stopped stays within it of these poses. The
+    target's last. The slack is TRACK_DEG; no stop keeps a run within it since Dec 8 (`drive`). The
     clearances are measured in CHECK_WORKERS processes (`workers`), about 4 s a pose in one."""
     t_start = time.monotonic()
     settings = checker.settings
@@ -779,12 +781,13 @@ def _send(arm, log: recorder.TrialLog, sessions, goal_deg: dict[str, float], sen
 def drive(arm, sessions: Mapping[str, Session], policy: Callable[[np.ndarray], np.ndarray], prev: Preview, settings,
           stop: threading.Event | None = None, on_sample: Callable[[str, float], None] | None = None,
           on_step: Callable[[int, float, int, int, np.ndarray], None] | None = None, mocap=None,
-          track_deg: float = TRACK_DEG, log: recorder.TrialLog | None = None,
+          track_deg: float | None = None, log: recorder.TrialLog | None = None,
           plog: PolicyLog | None = None) -> tuple[recorder.TrialLog, PolicyLog]:
     """Run the policy on the arm through `prev`'s targets, held as long, every POLICY_DT, from where it stands (where
     the preview started). The policy is asked every `policy.every` steps' worth of time (0.1 s for
     ArmReachPoseDash10) and its action held in between, as in the preview; the targets move every step. Raises
-    Strayed off the preview's path, BoardSilent on a silent board, Stopped on `stop`.
+    Strayed past `track_deg` off the preview's path (None, the default: never), BoardSilent on a silent board, Stopped
+    on `stop`.
     `on_step(k, seconds, target index, preview row, stray deg)` sees every step. `log`, `plog`: filled in place, so a
     caller keeps what a stopped run recorded."""
     targets = prev.targets
@@ -821,7 +824,7 @@ def drive(arm, sessions: Mapping[str, Session], policy: Callable[[np.ndarray], n
             qd = vel(q, time.monotonic() - t0)
             seg = int(np.searchsorted(bounds, elapsed, side="right")) - 1
             row, stray = prev.match(q, elapsed)
-            if stray.max() > track_deg:   # before this step sends anything
+            if track_deg is not None and stray.max() > track_deg:   # before this step sends anything
                 worst = int(np.argmax(stray))
                 raise Strayed(f"{JOINTS[worst]} is {stray[worst]:.1f} deg from the preview's path at {elapsed:.1f} s "
                               f"(the most allowed: {track_deg:g})")
@@ -917,7 +920,6 @@ def save(trial_dir: Path, *, method: str, policy: Decides, prev: Preview, check:
                  "steps": len(plog.t_ns), **plog.rate(),
                  "stale_reads": int(np.sum(plog.stale)) if plog.stale else 0,
                  "stray_deg_max": float(np.max(plog.stray_deg)) if plog.stray_deg else None},
-        "track_check": {"track_deg": TRACK_DEG, "lag_s": LAG_S, "lead_s": LEAD_S},
         "preview_check": {"poses_checked": check.poses_checked, "load_max": round(check.load, 3),
                           "floor_m": None if r is None else r.floor_m, "gap_m": None if r is None else r.gap_m},
         "session_caps": {j: asdict(sessions[j]) for j in JOINTS},
@@ -966,7 +968,7 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
            say: Callable[[str], None] = print, extra: dict | None = None,
            on_start: Callable[[str], None] | None = None, on_saved: Callable[[str], None] | None = None,
            checker: safety.Checker | None = None, on_back: Callable[[], None] | None = None,
-           workers: bool = True, go_back_after: bool = True) -> Path:
+           workers: bool = True, go_back_after: bool = True, track_deg: float | None = None) -> Path:
     """Drive the checked preview's policy on the arm and save the trial into `session_dir`; then, if the check laid out
     a way back (`plan(back=True)`) and `go_back_after`, check it again from where the arm stopped (`checker`) and move
     each joint back to where the run started, one at a time (`on_back` told first). The way back is in the run's
@@ -995,7 +997,8 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
     if on_start is not None:
         on_start(name)
     try:
-        drive(arm, sessions, policy, prev, settings, stop, on_sample, on_step, mocap, log=log, plog=plog)
+        drive(arm, sessions, policy, prev, settings, stop, on_sample, on_step, mocap, track_deg=track_deg, log=log,
+              plog=plog)
         step["done"] = True
     except BaseException as e:
         stopped = step["stopped"] = repr(e)
@@ -1007,7 +1010,11 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
             trial_dir = session_dir / (name if stopped is None else f"{name}_stopped")
             save(trial_dir, method=method, policy=policy, prev=prev, check=check, log=log, plog=plog,
                  sessions=sessions, arm=arm, extra={"dry_run": dry_run, "mocap_stale_at_start": stale,
-                                                    "stopped": stopped, **(extra or {})})
+                                                    "stopped": stopped,
+                                                    # track_deg: the stop off the preview's path, None for none
+                                                    "track_check": {"track_deg": track_deg, "lag_s": LAG_S,
+                                                                    "lead_s": LEAD_S},
+                                                    **(extra or {})})
             if on_saved is not None:
                 on_saved(trial_dir.name)
             rate = plog.rate()

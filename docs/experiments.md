@@ -125,10 +125,13 @@ fitted on encoder angles would have almost nothing to correct.
 **The live policy loop** (`simgap.record.policy`; it runs from the recording window, `simgap.record.window`). Every 20 ms it reads the six
 encoders, builds the sim's observation from them, asks the policy for each joint's speed, moves each joint's target as
 the sim does and sends it at the dashboard's speed and ramp. Before anything moves, the same policy runs in sim from
-where the arm stands through the same targets and back, and every pose is checked as a route is. On the arm, a joint
-more than 10° from the preview's path stops the run. The arm may lag the sim, so a pose is compared with the preview's
-from 2 s before to 0.5 s after the same moment, the closest counting; the window shows the three arms (encoders,
-OptiTrack, the preview) together.
+where the arm stands through the same targets and back, and every pose is checked as a route is. On the arm, how far
+each joint is from the preview's path is measured and logged, but stops nothing: until Dec 8 a joint more than 10°
+off stopped the run, and the user removed that stop ("where the simulator arm is shouldn't interfere with the
+recording run") after it stopped `all train` 65 s into train-2, with the real elbow turning back half a second before
+the sim's. Past 10° the arm is outside the poses the check covered (its slack), so the window turns the preview and
+its text red. The arm may lag the sim, so a pose is compared with the preview's from 2 s before to 0.5 s after the
+same moment, the closest counting; the window shows the three arms (encoders, OptiTrack, the preview) together.
 
 **Reaching.** Targets are pose targets, drawn where the sim check passes (E0 step 5). The training targets (used to record the rollouts the delta models
 fit) and the 10 held-out **test targets** are disjoint, fixed in config before recording. Each method runs each test

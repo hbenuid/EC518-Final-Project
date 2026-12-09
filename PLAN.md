@@ -134,12 +134,13 @@ Today, Dec 8, for the presentation:
       peaks at 84–86 %, past the 83 % E1 allows. The user's call: a policy run may go 4 % over its start's load
       (86.4 % from the preset), the whole run, since those poses are up to 70° from the preset on some joint.
       Merged Dec 8 (PR #29, main `6aaed3b`).
-- [ ] P4 The live policy loop on the real arm (D12): read the encoders, ask the policy for the next targets, send them.
+- [x] P4 The live policy loop on the real arm (D12): read the encoders, ask the policy for the next targets, send them.
       *Blocks P5.*
       - Before anything moves, it runs the same policy on the same targets in sim and checks every pose of that
         preview: the table, self-contact, the torque (`simgap.record.safety`).
-      - On the arm, it stops (0xF7 to every board) if any joint gets more than 10° from the preview, on top of the live
-        guard (`simgap.record.guard`).
+      - On the arm, it stopped (0xF7 to every board) if any joint got more than 10° from the preview, on top of the live
+        guard (`simgap.record.guard`). Removed Dec 8 (the user's call): the preview stops nothing now, and how far off
+        the arm is stays logged (`docs/experiments.md` E2).
       - The policy's action is each joint's speed: each step the target moves by action × the dashboard's speed ×
         20 ms, clipped to `tasks.dash_bounds`, as `components.VelocityTargets` does in sim. An action under
         `tasks.DASH_DEADZONE` (0.2) in absolute value counts as 0.
@@ -167,7 +168,11 @@ Today, Dec 8, for the presentation:
       preset one at a time, at the dashboard's speed and ramp, checked with E1's rule from where the preview ends and
       again from where the arm stops. With v4b, all 16 runs of P3 pass the check, the way back included (7–26 s a
       run); on simulated boards a test run takes about a minute, 3.8° off the preview at most.
-- [ ] P5 Lab 1, this afternoon:
+      Done Dec 8, on the arm (P5): 48.0–49.9 steps a second on the real bus, every run of every group finished. The
+      10° stop ended the first `all train` 65 s into train-2 (the real elbow turned back about 0.5 s before the sim's),
+      so the user had it removed. Without it, the arm went at most 2.5–52° off the preview's path a run: past 10° in
+      12 and 11 of the two training rounds' 15 runs, 1 of DR's 9 test runs and 5 of nominal's 9.
+- [x] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.
       - The first run on the arm: DR on test-01, base_yaw only (`move only`), method `first`.
@@ -180,6 +185,12 @@ Today, Dec 8, for the presentation:
         policies (the user's call, Dec 8): the nominal policy's way back from it fails the check
         (`docs/experiments.md` E2).
       - A sync move again at the end.
+
+      Done Dec 8, 22:37–23:43, in `data/2026-12-08_e2` (2.0 GB, copied to SCC's `data/` as D2 says): rest, sync, DR `all train` twice (30 runs, 150
+      clips), DR `all test` (9 runs), nominal `all test` (9 runs), sync twice, the live guard off; none stopped, every
+      group back at the preset. The first run (DR on test-01, base_yaw only) is in `data/2026-12-08_e2_old`. Earlier
+      tries stopped on Motive's misreads and on the 10° stop, and each re-homing started a fresh session; they are kept
+      as `data/2026-12-08_e2_*_old`.
 
       **Milestone 4.** The presentation shows it Dec 9.
 
