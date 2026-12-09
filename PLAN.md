@@ -251,10 +251,26 @@ After the presentation:
       gripper 4.4 cm and 2.7 cm above the table, under 5 cm), and for nominal + Δ test-07 (3.9 cm), which no group
       runs. `simgap.analysis.finetune_video` films policies side by side on the same targets in the sim with Δ,
       with the wiggle; `simgap.sim.view --delta` drives the arm by hand with Δ beside the original sim.
-- [ ] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack. wrist_roll stays as in Lab 1
+- [x] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack. wrist_roll stays as in Lab 1
       (the user's call, Dec 9): the loop still commands it and its motor turns, but the gripper does not roll (its
       drive slipped, Status), so every policy behaves as trained; orientation is scored on the gripper's pointing
       direction only, roll ignored. Tip position is unaffected: it lies on wrist_roll's axis.
+      Done Dec 9, 02:30–04:05, in three sessions, two power cuts apart (each re-homed): `data/2026-12-09_e2` (rest,
+      sync, M3 and M0 `all test`, M1 test-01 to 03 before the power went out), `data/2026-12-09_e2b` (one rest, then a
+      short cut one motor's power) and `data/2026-12-09_e2c` (rest, sync, nominal + Δ twice, M1, M0, M3). With Lab 1,
+      M0 ran 3 rounds, M1, M3 and nominal + Δ 2 each (the user's call: enough for the report). Copied to the user's
+      Desktop for Google Drive, not yet to SCC. The user's calls that night: wrist_roll left out of the
+      encoders-against-OptiTrack check (64° apart after three runs), the way back 4 cm off the table (DR + Δ's test-04
+      passes 4.4 cm), nominal + Δ's group without test-04 (2.5 cm), all in `docs/experiments.md`. Once the window's
+      way back (DR, e2c) sent nothing and was marked not done; the arm came back by `policy.go_back` run on its own,
+      the cause not found.
+      Settled tip distance by OptiTrack, median over the test targets, last 2 s of each hold, per round: M0 59, 67,
+      64 mm; M1 66, 65; M3 59, 48; nominal + Δ 40, 36. The sim with Δ had predicted 58, 69, 43 and 37. The tip's
+      spread over those 2 s (wiggle): nominal + Δ 3–6 mm, M0 5–13, M1 10–11, M3 14–18. Per target, rounds averaged,
+      Wilcoxon: nominal + Δ beats M0 on 6 of 7 (42 vs 60 mm, p = 0.047) and M1 on 7 of 7 (42 vs 63, p = 0.016); M3
+      beats M1 on 6 of 8 (51 vs 68, p = 0.20, not significant). M0 repeats within a few mm per target across rounds.
+      OptiTrack loses the tip at test-06 in most runs. `simgap.analysis.e2_scores` recomputes all of it from raw;
+      the results and what they show are in `docs/experiments.md` E2. Orientation is not scored yet (P9).
 - [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
       tip position and orientation errors, per-joint tracking against the sim preview, and E1's gap split.
       **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them

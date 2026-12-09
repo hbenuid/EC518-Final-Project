@@ -157,17 +157,27 @@ policies were trained (a new target every few seconds, from wherever the arm is)
 (`posedash_v4b_s2`) ends it with the shoulder at −150°, near its −152° limit, and every way back from there puts the
 gripper into the table, so its check fails and nothing would move. Both policies are compared on the same 9 test
 targets. The targets file itself is unchanged: test-07 is still a test target, never used to fit anything.
+**nominal + Δ's group also leaves out test-04** (the user's call, Dec 9, `simgap.record.policy.LEFT_OUT_BY_METHOD`):
+that policy ends it with the shoulder at −141.5° and the elbow at 84°, and every way back from there takes the
+gripper 2.5 cm over the table. A group refuses to start if any of its runs fails its check, so without this the
+other 8 could not run together. The other methods' groups keep test-04.
 
-**Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.window`. Name the policy's
+**Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.window`, optionally opening on a
+policy, session, method and run (`--checkpoint runs/posedash_v4b_delta_s0/model_1198.pt --session data/2026-12-09_e2c
+--method nominal_delta --run "all test"`). Name the policy's
 checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
 then Check (the preview from the preset, every pose checked; optional since Dec 8, the user's call, as Run checks each run again from where the arm stands) and Run (connect, the encoders against OptiTrack, the
 preview again from where the arm stands, a last confirmation). The policy is asked as often as it was trained to be
 (every 0.1 s for v4b). After the run's targets, each joint goes back to the preset, one at a time, checked again from
-where the arm stopped; if that check fails, nothing moves and the arm is brought back from the dashboard. The first
+where the arm stopped; if that check fails, nothing moves and the arm is brought back from the dashboard. The way back
+keeps every part 4 cm off the table, not the 5 cm the policy's own poses keep (`simgap.record.policy.BACK_FLOOR_M`,
+the user's call, Dec 9: DR + Δ's test-04 ends where no way back keeps the gripper more than 4.4 cm over the table);
+the arm itself and the torque are checked as before. The first
 run on the arm moves one joint (`move only`: base_yaw), with the method `first`, so it is never taken for a test. A
 run's trial is `e2_pose_<method>_<run>_r<n>`.
 
-**Groups.** The run list starts with `all train` and `all test`: every run of that split but test-07, one after
+**Groups.** The run list starts with `all train` and `all test`: every run of that split but those left out (test-07;
+test-04 too for nominal + Δ), one after
 another, each its own trial, chained: the first from the preset, each next from where the one before ended, and back
 to the preset once, at the end. Check checks the chain as it will run, each run with a way back to the preset from its
 end (a group can end after any run), and the timeline plays all of it. Every run of a group may load a motor as
@@ -211,6 +221,49 @@ Metrics:
 2.5 s is past the dashboard's ramps).
 
 **H2 holds** if M3 beats M1 on test-set error (M2 and M4 dropped). H3 is not tested directly (M2 dropped, above).
+
+**Results** (Lab 1, Dec 8; Lab 2, Dec 9; `uv run python -m simgap.analysis.e2_scores`, which recomputes every number
+here from the raw sessions `2026-12-08_e2`, `2026-12-09_e2` and `2026-12-09_e2c`). The settled tip distance from the
+target, median over the test targets, one row per round:
+
+| method | rounds (session) | by the encoders | by OptiTrack | tip spread |
+|---|---|---|---|---|
+| M0 nominal | 3 (Lab 1, e2, e2c) | 26, 39, 41 mm | 59, 67, 64 mm | 5, 13, 7 mm |
+| M1 DR | 2 (Lab 1, e2c) and 3 runs (e2) | 25, 27 mm | 66, 65 mm | 11, 10 mm |
+| M3 DR + Δ | 2 (e2, e2c) | 74, 73 mm | 59, 48 mm | 18, 14 mm |
+| nominal + Δ | 2 (e2c), test-04 left out | 71, 66 mm | 40, 36 mm | 6, 3 mm |
+
+The spread is how much the tip still moves over the hold's last 2 s (RMS about its mean). Per target, each target's
+rounds averaged, Wilcoxon signed-rank (two-sided, exact; 7–9 targets scored, test-06's tip mostly unseen):
+
+| comparison | targets | closer on | mean | p |
+|---|---|---|---|---|
+| nominal + Δ vs M0 | 7 | 6 | 42 vs 60 mm | 0.047 |
+| nominal + Δ vs M1 | 7 | 7 | 42 vs 63 mm | 0.016 |
+| M3 vs M1 | 8 | 6 | 51 vs 68 mm | 0.20 |
+| M3 vs M0 | 9 | 5 | 51 vs 62 mm | 0.43 |
+| M1 vs M0 | 8 | 3 | 68 vs 63 mm | 0.64 |
+
+What they show:
+- **The encoders cannot see the gap.** M0 and M1 believe they settle 2.5–4 cm from the target; OptiTrack puts them
+  6–7 cm away. The difference is in the arm (the shoulder and elbow sit a few degrees from where their encoders say,
+  E1), which a policy observing its encoders cannot correct.
+- **DR does not close it.** M1 lands no closer than M0 (p = 0.64): DR trains against random variation, and the gap
+  is a steady offset.
+- **Δ predicts the real arm.** The nominal sim with Δ (`PLAN.md` P7, 128 worlds) predicted M0 58 mm, M1 69 mm and
+  nominal + Δ 37 mm; OptiTrack measured 59–67, 65–66 and 36–40. It was optimistic only for M3 (43 predicted, 48–59
+  measured).
+- **Fine-tuning with Δ moves the real tip closer.** Nominal + Δ settles about a third closer than M0 and M1, and it is
+  the calmest. Its encoders say it stops 7 cm off: it aims where the arm, not its encoders, will put the tip.
+- **M3 is closer than M1 on most targets but not significantly** (p = 0.20), and it moves most while holding: on
+  test-02, 03, 05 and 10 its tip still moves 18–38 mm in both rounds. **H2 is not supported at p < 0.05 by M3**; the
+  same Δ without DR beats both baselines.
+- M0 repeats within a few mm per target across rounds and days, and nominal + Δ within 1–6 mm on 5 of the 6 targets
+  OptiTrack scored in both its rounds.
+
+Limits: 7–9 targets scored per method; test-07 left out of every group and test-04 of nominal + Δ's (their ways back
+reach the table); the gripper's roll unscored (wrist_roll's drive slipped); three sessions, re-homed after two power
+cuts; orientation (the gripper's pointing direction) not yet scored (P9).
 
 ## Safety, every session
 
