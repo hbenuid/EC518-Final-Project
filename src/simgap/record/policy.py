@@ -49,6 +49,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import threading
 import time
@@ -81,7 +82,10 @@ LEAD_S = 0.5        # ... or this far ahead, and still be on its path
 VEL_TAU = 0.03      # s, the encoder velocity's low-pass: about 1.5 policy steps
 # The load a run may reach, over what holding its start takes (HOLD_MARGIN at least). The user's call, Dec 8: from the
 # preset (82 % of the shoulder's cap), the DR policy's way back to it peaks at 84-86 % (posedash_dr_s2, P3's runs),
-# so a policy run may go 4 % over its start, against E1's 1 % (safety.LOAD_TOLERANCE): 86.4 % from the preset.
+# so a policy run may go 4 % over its start, against E1's 1 % (safety.LOAD_TOLERANCE): 86.4 % from the preset. A
+# group's runs (the recording window's "all train", "all test") are capped from the preset, where the group starts,
+# not from the last pose of the run before (the user's call, Dec 8): a chained run starting from a light pose would
+# otherwise get less than a run from the preset.
 LOAD_TOLERANCE = 0.04
 CMD_TIMEOUT_S = 0.05   # how long a step waits for the boards to accept its 0xF5s (robotic_arm's default is 1 s)
 DRY_BANK = 64       # bank poses dry runs draw targets from (the whole bank takes minutes to build)
@@ -478,6 +482,7 @@ class PreviewCheck:
     poses_checked: int = 0
     seconds: float = 0.0
     back: safety.Checked | None = None   # the one-joint moves from where the preview ends back to its start
+    back_to: dict[str, float] | None = None   # where they go (arm degrees): the run's start, or a group's preset
 
     @property
     def ok(self) -> bool:
@@ -515,16 +520,18 @@ def _pool(sessions) -> ProcessPoolExecutor:
     return _POOL
 
 
-def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True) -> PreviewCheck:
+def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True,
+                  load_from: Mapping[str, float] | None = None) -> PreviewCheck:
     """Every pose of the preview, as `safety` checks a route's: inside the dashboard's Min / Max and held, every
-    pose, the load capped at LOAD_TOLERANCE over where the run starts; and clear of the table and itself (5 cm,
+    pose, the load capped at LOAD_TOLERANCE over where the run starts (or `load_from`, arm degrees: a group's preset);
+    and clear of the table and itself (5 cm,
     1 cm) with the driven joints 10 deg either side too, a pose every STEP_DEG of any joint's motion and each
     target's last. The slack matches TRACK_DEG: a run that is not stopped stays within it of these poses. The
     clearances are measured in CHECK_WORKERS processes (`workers`), about 4 s a pose in one."""
     t_start = time.monotonic()
     settings = checker.settings
     poses = [to_arm(settings, q) for q in prev.q]
-    cap = max(C.HOLD_MARGIN, checker.load_share(poses[0]) + LOAD_TOLERANCE)
+    cap = max(C.HOLD_MARGIN, checker.load_share(poses[0] if load_from is None else dict(load_from)) + LOAD_TOLERANCE)
     out = PreviewCheck()
     bad: dict[int, list[str]] = {}
     ends = set(np.flatnonzero(np.diff(prev.segment)).tolist()) | {len(poses) - 1}
@@ -936,16 +943,20 @@ def save(trial_dir: Path, *, method: str, policy: Decides, prev: Preview, check:
 
 def plan(policy: Callable[[np.ndarray], np.ndarray], targets: Sequence[Target], start_deg: Mapping[str, float],
          settings, checker: safety.Checker, back: bool = True, workers: bool = True,
-         moving: Sequence[str] | None = None) -> tuple[Preview, PreviewCheck]:
+         moving: Sequence[str] | None = None, back_to: Mapping[str, float] | None = None,
+         load_from: Mapping[str, float] | None = None) -> tuple[Preview, PreviewCheck]:
     """The preview from `start_deg` (arm degrees: where the arm stands, or the preset) through `targets`, checked, and
-    with `back` the one-joint moves from where it ends back to the start, checked too (`way_back`). moving: only these
-    joints move (`SpeedTargets`)."""
+    with `back` the one-joint moves from where it ends back to `back_to` (default: the start), checked too
+    (`way_back`): a group's runs start where the one before ended, but go back to the preset. moving: only these
+    joints move (`SpeedTargets`). load_from: the pose the load cap counts from (`check_preview`; default the start):
+    a group's preset."""
     q0 = to_urdf(settings, start_deg)
     prev = preview(policy, q0, list(targets), moving=moving)
-    check = check_preview(prev, checker, workers)
+    check = check_preview(prev, checker, workers, load_from)
     if back:
-        start = {j: float(start_deg[j]) for j in JOINTS}
-        check.back = way_back(to_arm(settings, prev.q[-1]), start, checker, back_cap(checker, start), workers=workers)
+        goal = {j: float((start_deg if back_to is None else back_to)[j]) for j in JOINTS}
+        check.back = way_back(to_arm(settings, prev.q[-1]), goal, checker, back_cap(checker, goal), workers=workers)
+        check.back_to = goal
         check.problems += [f"the way back: {p}" for p in check.back.problems]
     return prev, check
 
@@ -955,13 +966,14 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
            say: Callable[[str], None] = print, extra: dict | None = None,
            on_start: Callable[[str], None] | None = None, on_saved: Callable[[str], None] | None = None,
            checker: safety.Checker | None = None, on_back: Callable[[], None] | None = None,
-           workers: bool = True) -> Path:
+           workers: bool = True, go_back_after: bool = True) -> Path:
     """Drive the checked preview's policy on the arm and save the trial into `session_dir`; then, if the check laid out
-    a way back (`plan(back=True)`), check it again from where the arm stopped (`checker`) and move each joint back to
-    where the run started, one at a time (`on_back` told first). The way back is in the run's folder (route.json,
-    moves.npz), not the trial's. A stopped run keeps what it recorded, as <trial>_stopped (data, but not a finished
-    trial), and the stop goes on up. `on_start(trial)` is told just before the arm moves, `on_saved(folder name)` once
-    its files are written."""
+    a way back (`plan(back=True)`) and `go_back_after`, check it again from where the arm stopped (`checker`) and move
+    each joint back to where the run started, one at a time (`on_back` told first). The way back is in the run's
+    folder (route.json, moves.npz), not the trial's. Without `go_back_after` (a group's runs but its last) the arm stays
+    at the run's last target, for the next run to start from. A stopped run keeps what it recorded, as <trial>_stopped
+    (data, but not a finished trial), and the stop goes on up. `on_start(trial)` is told just before the arm moves,
+    `on_saved(folder name)` once its files are written."""
     if check.back is not None and checker is None:
         raise ValueError("the way back needs the checker, to check it again from where the arm stops")
     if not check.ok:
@@ -1003,8 +1015,8 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
                 f"{rate['period_ms_median']} ms, p95 {rate['period_ms_p95']}; read + policy + send "
                 f"{rate['compute_ms_median']} ms), {len(log.cmd_t_ns)} commands, off the preview's path at most "
                 f"{max(map(np.max, plog.stray_deg), default=0.0):.1f} deg")
-    if check.back is not None and checker is not None:   # a way back comes with its checker (checked above)
-        start = to_arm(settings, prev.q[0])
+    if go_back_after and check.back is not None and checker is not None:   # a way back comes with its checker
+        start = dict(check.back_to) if check.back_to is not None else to_arm(settings, prev.q[0])
         back = {"index": 1, "kind": "back", "name": "back to the start", "pose_deg": start,
                 "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
         route["steps"].append(back)
@@ -1017,6 +1029,28 @@ def record(arm, sessions, policy: Decides, prev: Preview, check: PreviewCheck, s
             back["t_end_ns"] = time.time_ns()
             recorder.write_run(run_dir, route, moves)
     return session_dir / name
+
+
+def go_back(arm, sessions, session_dir: Path, start: Mapping[str, float], checker: safety.Checker,
+            planned: safety.Checked | None, *, dry_run: bool, stop=None, on_sample=None,
+            say: Callable[[str], None] = print, workers: bool = True) -> bool:
+    """Back to `start` (arm degrees: the preset) from where the arm stands, as a run's way back is (`come_back`,
+    checked again from there; `planned`, the order tried first), recorded in a run folder of its own (route.json,
+    moves.npz): when a group ends between its runs, with the arm at a target. False, and nothing moved, if no order
+    passes: bring the arm back from the dashboard then."""
+    run_dir = session_dir / "runs" / time.strftime("%Y-%m-%dT%H-%M-%S")
+    back = {"index": 0, "kind": "back", "name": "back to the start", "pose_deg": {j: float(start[j]) for j in JOINTS},
+            "t_start_ns": time.time_ns(), "t_end_ns": None, "done": False}
+    route = {"started_at": datetime.now().astimezone().isoformat(timespec="seconds"), "dry_run": dry_run,
+             "kind": "back", "steps": [back]}
+    moves = recorder.TrialLog()
+    try:
+        back["done"] = come_back(arm, sessions, start, checker, planned or safety.Checked(steps=[]), stop, on_sample,
+                                 moves, say, workers)
+    finally:
+        back["t_end_ns"] = time.time_ns()
+        recorder.write_run(run_dir, route, moves)
+    return bool(back["done"])
 
 
 def come_back(arm, sessions, start: Mapping[str, float], checker: safety.Checker, planned: safety.Checked, stop,
@@ -1068,6 +1102,93 @@ def run(arm, sessions, policy: Decides, targets: Sequence[Target], session_dir: 
         return None
     return record(arm, sessions, policy, prev, check, session_dir, method, settings=settings, dry_run=dry_run, say=say,
                   checker=checker, **kwargs)
+
+
+# ---- groups: a split's runs one after another (the recording window's "all train" and "all test") -----------------
+
+
+GROUPS = {"all train": "train", "all test": "test"}   # the window's run list: each group, and the split it runs
+LEFT_OUT = {   # runs no group takes, and why; each can still be run on its own
+    "test-07": "the nominal policy (posedash_v4b_s2) ends it with the shoulder at -150 deg, and every way back from "
+               "there puts the gripper into the table, so neither policy runs it (the user's call, Dec 8)",
+}
+PRESET_DEG = 2.0   # a grouped run starts only with every joint this close to the preset (0), where the last one left it
+
+
+def group_runs(path: Path, split: str) -> tuple[list[str], list[str]]:
+    """The runs of `split` in a targets file, in its order, but LEFT_OUT's; and those it left out."""
+    with Path(path).open("rb") as f:
+        cfg = tomllib.load(f)
+    names = dict.fromkeys(t["run"] for t in cfg.get("target", []) if t.get("run") and t.get("split") == split)
+    return [r for r in names if r not in LEFT_OUT], [r for r in names if r in LEFT_OUT]
+
+
+def recorded(session_dir: Path, method: str, run: str, sha256: str | None) -> int:
+    """How many finished trials of `run` by `method` the session holds that the checkpoint with this sha256 recorded
+    with every joint moving: a stopped trial, a one-joint run or another policy's under the same name does not count."""
+    name = re.compile(rf"e2_pose_{re.escape(method)}_{re.escape(run)}_r\d+")
+    session_dir = Path(session_dir)
+    if not session_dir.is_dir():
+        return 0
+    n = 0
+    for trial in session_dir.iterdir():
+        if not name.fullmatch(trial.name) or not recorder.done(trial):
+            continue
+        meta = json.loads((trial / "meta.json").read_text())
+        if (meta.get("stopped") is None and meta.get("moving") == list(JOINTS)
+                and meta.get("policy", {}).get("sha256") == sha256):
+            n += 1
+    return n
+
+
+def round_left(counts: Mapping[str, int]) -> tuple[int, list[str]]:
+    """A group's round under way (1: every run once, 2: every run again, ...) and its runs not yet recorded in it, in
+    order: those recorded the fewest times. So a stopped group goes on where it stopped, a finished one starts its next
+    round, and a run recorded again on its own does not make the group record every other run again."""
+    low = min(counts.values(), default=0)
+    return low + 1, [r for r, c in counts.items() if c == low]
+
+
+def chained(previews: Sequence[Preview], back: safety.Checked | None, sessions: Mapping[str, Session], settings
+            ) -> tuple[Preview, list[float], float]:
+    """A group's runs as one timeline for the window: each run's preview after the one before (each starts where the
+    one before ends, as a group runs them), then `back`, the way back from the last one's end, one joint at a time at
+    the dashboard's speed and ramp (E1's frames). Also when each run starts, and the way back, s. The way back's rows
+    keep the last target, with no tip (NaN)."""
+    from simgap.record import e1
+
+    if not previews:
+        raise ValueError("no runs to chain")
+    if not math.isclose(e1.FRAME_DT, C.POLICY_DT):
+        raise ValueError("the way back's frames must come every policy step")
+    parts, starts, n_targets, t0 = [], [], 0, 0.0
+    for i, p in enumerate(previews):
+        rows = slice(0 if i == 0 else 1, None)   # a run's first row is where the one before ended
+        starts.append(t0)
+        parts.append((p.t[rows] + t0, p.q[rows], p.segment[rows] + n_targets, p.action[rows], p.goal[rows],
+                      p.tip[rows]))
+        n_targets += len(p.targets)
+        t0 += p.total_s
+    back_at = t0
+    if back is not None and back.steps:
+        frames = list(e1.frames(back, dict(sessions)))
+        q = np.array([to_urdf(settings, pose) for _, _, _, pose in frames])
+        t = back_at + np.array([f[0] for f in frames]) + C.POLICY_DT
+        parts.append((t, q, np.full(len(t), n_targets - 1), np.zeros_like(q), q, np.full((len(t), 3), np.nan)))
+    t, q, segment, action, goal, tip = (np.concatenate(x) for x in zip(*parts, strict=True))
+    targets = [target for p in previews for target in p.targets]
+    return Preview(targets, t, q, segment, action, goal, tip), starts, back_at
+
+
+def back_seconds(check: PreviewCheck, sessions: Mapping[str, Session]) -> float:
+    """About how long the way back takes: each one-joint move at its joint's dashboard speed, ramping up and down."""
+    if check.back is None or check.back.problems:
+        return 0.0
+    out = 0.0
+    for m in one_joint_moves(check.back):
+        s = sessions[m.joint]
+        out += abs(m.to_deg - m.pose[m.joint]) / s.speed_dps + s.speed_dps / s.accel_dps2
+    return out
 
 
 # ---- the terminal -------------------------------------------------------------------------------------------------

@@ -170,8 +170,15 @@ Today, Dec 8, for the presentation:
 - [ ] P5 Lab 1, this afternoon:
       - Re-make Motive's bodies from all 19 balls and re-register. Check that the forearm stays seen.
       - Rest, then a sync move.
+      - The first run on the arm: DR on test-01, base_yaw only (`move only`), method `first`.
       - DR on the training targets (the delta models' data), and on the test targets (M1's result).
       - Nominal on the test targets (M0).
+      - DR on the training targets again: 75 of them since Dec 8 (45 appended, the user's call), so two rounds give
+        the delta model 150 clips.
+      - Each as one group from the recording window (`all train`, `all test`; Dec 8, the user's call): one OK per
+        group, the runs chained target to target, back to the preset once at the end. test-07 is left out for both
+        policies (the user's call, Dec 8): the nominal policy's way back from it fails the check
+        (`docs/experiments.md` E2).
       - A sync move again at the end.
 
       **Milestone 4.** The presentation shows it Dec 9.
@@ -179,8 +186,8 @@ Today, Dec 8, for the presentation:
 After the presentation:
 - [ ] P6 The delta action model fitted on P5's training runs, on OptiTrack's angles (M3) (`docs/methods.md`). The
       encoder-angle fit (M2) was dropped Dec 8 (D11). Use the `DeltaAction` env with PPO. The fallback is [3]'s one-step fit.
-      ASAP needed about 100 clips for 4 joints, so if six joints are too many for the data, fit Δ on the joints with
-      the largest gap (the shoulder and elbow).
+      ASAP needed about 100 clips for 4 joints; P5 records 75 training targets twice, 150 clips for 6. If that is still
+      too little, fit Δ on the joints with the largest gap (the shoulder and elbow).
 - [ ] P7 DR fine-tuned in sim with the frozen Δ, resuming from P2's DR policy (`posedash_v4b_dr_s0`). **Milestone 5**
       (Dec 12).
 - [ ] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack.

@@ -437,7 +437,7 @@ def test_spread_picks_distinct_rows_from_every_cluster():
 
 def test_the_targets_file_holds_the_agreed_split():
     """configs/pose_targets.toml (P3, the user's choices Dec 8): 10 test targets each its own run, 30 training ones
-    five to a run, disjoint, inside the bounds the policy may reach."""
+    five to a run and 45 more appended the same day, disjoint, inside the bounds the policy may reach."""
     from simgap.record import pose_targets as PT
 
     if not PT.OUT.exists():
@@ -445,10 +445,153 @@ def test_the_targets_file_holds_the_agreed_split():
     targets = P.load_targets(PT.OUT)
     test = [t for t in targets if t.split == "test"]
     train = [t for t in targets if t.split == "train"]
-    assert len(test) == PT.N_TEST and len(train) == PT.N_TRAIN
+    assert len(test) == PT.N_TEST and len(train) == PT.N_TRAIN + PT.N_MORE
+    assert len({t.name for t in targets}) == len(targets)
     assert len({t.run for t in test}) == PT.N_TEST
     assert all(sum(t.run == r for t in train) == PT.PER_RUN for r in {t.run for t in train})
     assert not {t.q for t in test} & {t.q for t in train}
     low, high = tasks.dash_bounds()
     assert all((low <= np.array(t.q)).all() and (np.array(t.q) <= high).all() for t in targets)
     assert P.runs(PT.OUT)[:2] == ["test-01", "test-02"] and P.load_targets(PT.OUT, run="train-2")[0].run == "train-2"
+
+
+def test_a_group_takes_every_run_of_its_split_but_those_left_out():
+    """The window's "all train" and "all test" (the user's call, Dec 8): test-07 is left out of both groups."""
+    from simgap.record import pose_targets as PT
+
+    if not PT.OUT.exists():
+        pytest.skip("configs/pose_targets.toml not written yet")
+    assert P.group_runs(PT.OUT, P.GROUPS["all train"]) == ([f"train-{i}" for i in range(1, 16)], [])
+    runs, left_out = P.group_runs(PT.OUT, P.GROUPS["all test"])
+    assert runs == [f"test-{i:02d}" for i in range(1, 11) if i != 7] and left_out == ["test-07"]
+
+
+def _trial(session, name: str, *, sha="a", moving=None, stopped=None) -> None:
+    (session / name).mkdir(parents=True)
+    meta = {"moving": list(P.JOINTS) if moving is None else moving, "policy": {"sha256": sha}, "stopped": stopped}
+    (session / name / "meta.json").write_text(json.dumps(meta))
+
+
+def test_a_group_counts_only_finished_whole_arm_trials_of_its_own_policy(tmp_path):
+    """So a stopped group goes on where it stopped, and a one-joint first run or another policy's trial under the same
+    name is never taken for one of the group's."""
+    _trial(tmp_path, "e2_pose_dr_test-01_r1")
+    _trial(tmp_path, "e2_pose_dr_test-01_r2")
+    _trial(tmp_path, "e2_pose_dr_test-02_r1_stopped", stopped="Stopped()")
+    _trial(tmp_path, "e2_pose_dr_test-03_r1", moving=["base_yaw"])
+    _trial(tmp_path, "e2_pose_dr_test-04_r1", sha="b")
+    _trial(tmp_path, "e2_pose_nominal_test-05_r1")
+    (tmp_path / "e2_pose_dr_test-06_r1.partial").mkdir()
+    _trial(tmp_path, "e2_pose_dr_test-010_r1")   # another run whose name starts the same
+    counts = {r: P.recorded(tmp_path, "dr", r, "a") for r in ("test-01", "test-02", "test-03", "test-04", "test-05",
+                                                               "test-06")}
+    assert counts == {"test-01": 2, "test-02": 0, "test-03": 0, "test-04": 0, "test-05": 0, "test-06": 0}
+    assert P.recorded(tmp_path, "nominal", "test-05", "a") == 1
+    assert P.recorded(tmp_path / "none yet", "dr", "test-01", "a") == 0
+
+
+def test_a_group_goes_on_where_it_stopped_then_starts_its_next_round():
+    assert P.round_left({"a": 0, "b": 0}) == (1, ["a", "b"])
+    assert P.round_left({"a": 1, "b": 0, "c": 0}) == (1, ["b", "c"])
+    assert P.round_left({"a": 1, "b": 1}) == (2, ["a", "b"])
+    assert P.round_left({"a": 2, "b": 1}) == (2, ["b"])
+    assert P.round_left({"a": 2, "b": 0, "c": 1}) == (1, ["b"])   # a run redone on its own asks nothing more
+    assert P.round_left({}) == (1, [])
+
+
+def test_the_way_backs_time_is_each_move_at_its_speed_with_its_ramps():
+    pose = dict.fromkeys(P.JOINTS, 0.0) | {"elbow_pitch": 30.0, "wrist_roll": -60.0}
+    moves = [safety.Move("wrist_roll", pose, 0.0), safety.Move("elbow_pitch", pose | {"wrist_roll": 0.0}, 0.0)]
+    sessions = {"wrist_roll": robot.Session("wrist_roll", speed_dps=30.0, acc=1, accel_dps2=60.0, box=(-180, 180)),
+                "elbow_pitch": robot.Session("elbow_pitch", speed_dps=15.0, acc=1, accel_dps2=30.0, box=(-68, 87))}
+    check = P.PreviewCheck(back=safety.Checked(steps=list(moves)))
+    assert P.back_seconds(check, sessions) == pytest.approx(60 / 30 + 0.5 + 30 / 15 + 0.5)
+    assert P.back_seconds(P.PreviewCheck(), sessions) == 0.0
+
+
+def test_a_groups_runs_chain_and_only_the_end_goes_back(tmp_path, checker, monkeypatch):
+    """A group (the user's call, Dec 8): each run starts where the one before ended, with no way back between them; the
+    arm goes back to the preset once, at the end. The window's timeline plays the chain, then that way back."""
+    from robotic_arm.settings import load
+
+    settings = load()
+    start = P.to_urdf(settings, preset_deg())
+    goals = [start + np.radians([6.0, 0, 0, 0, 0, 4.0]), start + np.radians([10.0, 0, 0, 0, 0, -4.0])]
+    monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.2, "forearm_link", 0.05, ("a", "b")))
+    session = tmp_path / "s_dry"
+    previews, check = [], None
+    with robot.connect(dry_run=True, start_deg=preset_deg()) as arm:
+        sessions = {j: robot.session(j, arm) for j in P.JOINTS}
+        for k, goal in enumerate(goals):
+            here = {j: d.deg for j, d in arm.read_positions(list(P.JOINTS)).items()}
+            target = P.Kinematics().target(f"t{k}", goal, hold_s=2.0, split="test", run=f"test-0{k + 1}")
+            policy = Toward(goal)
+            prev, check = P.plan(policy, [target], here, settings, checker, back=True, workers=False,
+                                 back_to=preset_deg())   # a group's way back goes to the preset, from any run
+            assert check.ok and check.back is not None and check.back_to == preset_deg()
+            P.record(arm, sessions, policy, prev, check, session, "test", settings=settings, dry_run=True,
+                     say=lambda _t: None, checker=checker, workers=False, go_back_after=False)
+            previews.append(prev)
+            at = arm.read_positions(["base_yaw"])["base_yaw"].deg
+            assert at == pytest.approx([6.0, 10.0][k], abs=0.5)   # no way back: it holds at its target
+        assert check is not None
+        assert P.go_back(arm, sessions, session, preset_deg(), checker, check.back, dry_run=True,
+                         say=lambda _t: None, workers=False)
+        at = arm.read_positions(list(P.JOINTS))
+    assert max(abs(at[j].deg) for j in P.JOINTS) < 0.5   # back at the preset, once
+    kinds = sorted(tuple(s["kind"] for s in json.loads((r / "route.json").read_text())["steps"])
+                   for r in (session / "runs").iterdir())
+    assert kinds == [("back",), ("policy",), ("policy",)]
+    assert {p.name for p in session.iterdir() if p.name.startswith("e2_")} == {"e2_pose_test_test-01_r1",
+                                                                                "e2_pose_test_test-02_r1"}
+    assert previews[1].q[0] == pytest.approx(previews[0].q[-1], abs=np.radians(0.5))   # from where the first ended
+
+    sessions = {j: robot.session(j) for j in P.JOINTS}
+    line, starts, back_at = P.chained(previews, check.back, sessions, settings)
+    assert np.allclose(np.diff(line.t), C.POLICY_DT)   # one row a policy step, so Preview.at finds any moment
+    assert starts == [0.0, pytest.approx(previews[0].total_s)]
+    assert back_at == pytest.approx(previews[0].total_s + previews[1].total_s) and line.total_s > back_at + 0.5
+    assert [t.name for t in line.targets] == ["t0", "t1"] and set(line.segment) == {0, 1}
+    assert np.isnan(line.tip[line.t > back_at]).all() and not np.isnan(line.tip[line.t <= back_at]).any()
+    assert np.degrees(np.abs(line.q[-1] - start)).max() < 0.5   # it ends back at the preset
+
+
+def test_more_targets_fill_the_room_the_ones_there_leave():
+    """spread with fixed centres (pose_targets --more): the new picks go where the targets already there are not."""
+    from simgap.record import pose_targets as PT
+
+    rng = np.random.default_rng(0)
+    left, right = rng.normal((0.0, 0.0), 0.05, (50, 2)), rng.normal((1.0, 0.0), 0.05, (50, 2))
+    x = np.vstack([left, right])
+    picked = PT.spread(x, 3, rng, fixed=np.array([[0.0, 0.0]]))
+    assert len(set(picked)) == 3 and all(i >= 50 for i in picked)   # all on the empty side
+
+
+def test_a_groups_load_cap_counts_from_the_preset_not_the_run_before(checker, monkeypatch):
+    """The user's call, Dec 8: a chained run that starts from a light pose may load a motor as much as a run from the
+    preset may (LOAD_TOLERANCE over the preset's), not only LOAD_TOLERANCE over its own start."""
+    from robotic_arm.settings import load
+
+    start = P.to_urdf(load(), {j: 0.0 for j in P.JOINTS} | {"base_yaw": 40.0})   # the run before ended here: light
+    prev = straight(start, start + np.radians([-30.0, 0, 0, 0, 0, 0]), 2.0)
+    monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.2, "forearm_link", 0.05, ("a", "b")))
+    preset = {j: 0.0 for j in P.JOINTS}
+
+    def share(pose):   # light where the run starts, 82 % at the preset, 85 % on the way
+        return 0.70 if pose["base_yaw"] > 39.0 else 0.82 if pose == preset else 0.85
+
+    monkeypatch.setattr(checker, "load_share", share)
+    alone = P.check_preview(prev, checker, workers=False)
+    assert not alone.ok and "torque" in alone.problems[0]   # from its own start: max(80 %, 70 % + 4 %)
+    grouped = P.check_preview(prev, checker, workers=False, load_from=preset)
+    assert grouped.ok, grouped.problems                     # from the preset: 82 % + 4 % = 86 %
+
+
+def test_a_failed_run_is_pinned_on_the_target_its_check_names_or_else_its_last():
+    from simgap.record import pose_targets as PT
+
+    targets = [P.Target(f"train-3{i}", (0, 0, 0.3), (1, 0, 0, 0), 14.0, "train", run="train-8") for i in range(3)]
+    named = P.PreviewCheck(problems=[" 31.82 s (train-31): needs 87% of a motor's torque (at most 86%)"])
+    assert PT._failing(named, targets) == "train-31"
+    way_back = P.PreviewCheck(problems=["the way back: move elbow_pitch 65.3 -> 0.0: jaw_a_link -2.3 cm"])
+    assert PT._failing(way_back, targets) == "train-32"
