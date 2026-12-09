@@ -175,17 +175,17 @@ def checker(plans):
     return safety.Checker(plans[0])
 
 
-def test_e1_routes_pass_the_check(plans, checker):
+@pytest.mark.parametrize("joint", DRIVEN)   # one test per joint, so parallel runs spread them
+def test_e1_routes_pass_the_check(plans, checker, joint):
     """One of each trajectory of each joint, from the preset and back: limits, URDF range, load, the table and the
     arm itself, with 10 deg of slack."""
     from simgap.record import safety
 
     _, trials = plans
-    for ts in trials.values():
-        firsts = list({t.trajectory.name: t for t in ts if t.rep == 1}.values())
-        checked = safety.route(firsts, {}, checker)
-        assert checked.problems == []
-        assert all(r.floor_m >= 0.05 and r.gap_m >= 0.01 for r in checked.closest.values())
+    firsts = list({t.trajectory.name: t for t in trials[joint] if t.rep == 1}.values())
+    checked = safety.route(firsts, {}, checker)
+    assert checked.problems == []
+    assert all(r.floor_m >= 0.05 and r.gap_m >= 0.01 for r in checked.closest.values())
 
 
 def test_the_route_refuses_a_trial_the_sim_cannot_replay(checker):
@@ -198,12 +198,14 @@ def test_the_route_refuses_a_trial_the_sim_cannot_replay(checker):
 
 def test_the_route_refuses_a_pose_on_the_table(checker):
     """Inside the dashboard's limits the arm can still reach the table: the shoulder pitched forward to its Max with
-    the elbow out puts the wrist below the table top and the elbow into the base."""
+    the elbow out puts the wrist below the table top and the elbow into the base. The route starts there, so the check
+    measures that pose alone, not every pose on the way to it (a minute of contact checks)."""
     from simgap.record import safety
 
-    t = T.Trial("table", T.rest("base_yaw", 1.0), "default", {"shoulder_pitch": 14.0, "elbow_pitch": 87.0}, 1)
-    problems = safety.route([t], {}, checker).problems
-    assert any("above the table" in p for p in problems)
+    hold = {"shoulder_pitch": 14.0, "elbow_pitch": 87.0}
+    t = T.Trial("table", T.rest("base_yaw", 1.0), "default", hold, 1)
+    problems = safety.route([t], hold, checker).problems
+    assert any(p.startswith("table:") and "above the table" in p for p in problems)
 
 
 def test_the_route_moves_one_joint_at_a_time_and_comes_back(checker):
@@ -476,15 +478,16 @@ def test_the_video_leaves_the_view_uncovered_and_the_run_clock_reads_hundredths(
 
 def test_a_recorded_run_replays_in_sim_from_its_files_alone(tmp_path):
     """Record a short route on simulated boards, then rebuild it in sim from session.json and the recorded files only
-    (the user's requirement, Dec 7): every joint, the held ones too, follows its record within the sim's own lag."""
+    (the user's requirement, Dec 7): every joint, the held ones too, follows its record within the sim's own lag. The
+    run starts at the preset, the shoulder past the URDF's range, and holds the shoulder at -20, just inside it: a
+    short move each way (at -80 the moves took 13 s)."""
     pytest.importorskip("mujoco")
     from simgap.record import e1, replay, safety
 
     session_dir = tmp_path / "2026-12-07_replay"
     cfg = T.load()
     trial = T.Trial("e1_base_yaw_steps-test_r1", T.steps("base_yaw", 0.0, [5.0], 0.3, 0.3, "train", "steps-test", 15.0,
-                                                         78.4), "default", {"shoulder_pitch": -80.0, "elbow_pitch": 10.0},
-                    1)
+                                                         78.4), "default", {"shoulder_pitch": -20.0}, 1)
     with robot.connect(dry_run=True, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
         sessions = e1.sessions_for(arm)
         checked = safety.route([trial], {}, safety.Checker(sessions))
@@ -529,21 +532,26 @@ def test_the_gripper_by_the_forearm_is_measured_on_the_surfaces():
             assert hull < 0.003   # the hulls alone would have called it a collision
 
 
-def test_six_joint_hops_record_and_replay_on_simulated_boards(tmp_path):
-    """The every-joint set's path end to end, small: a route from the preset through six-joint hops and back,
-    checked, recorded on simulated boards (every joint's commands and readings), and replayed in sim from the files."""
+def test_six_joint_hops_record_and_replay_on_simulated_boards(tmp_path, monkeypatch):
+    """The every-joint set's path end to end, small: a route through six-joint hops, checked, recorded on simulated
+    boards (every joint's commands and readings), and replayed in sim from the files. The arm starts where the hops
+    do, and the box is checked on its corners and a few random poses: the moves from the preset and a full check took
+    a minute (test_a_recorded_run_replays_in_sim_from_its_files_alone records moves from the preset)."""
     pytest.importorskip("mujoco")
     from simgap.record import e1, replay, safety
 
+    monkeypatch.setattr(safety, "REGION_SAMPLES", 20)
     session_dir = tmp_path / "2026-12-07_every"
     box = {"base_yaw": (-5.0, 5.0), "shoulder_pitch": (-85.0, -75.0), "elbow_pitch": (5.0, 15.0),
            "forearm_roll": (-10.0, 10.0), "wrist_pitch": (-20.0, -10.0), "wrist_roll": (-10.0, 10.0)}
-    with robot.connect(dry_run=True, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
+    caps = e1.sessions_for()
+    m = T.hops(1, box, 2, {j: s.speed_dps for j, s in caps.items()}, {j: s.accel_dps2 for j, s in caps.items()}, 0.2,
+               0.2, "train")
+    start = {j: 0.0 for j in safety.ARM_JOINTS} | m.start
+    with robot.connect(dry_run=True, start_deg=start) as arm:
         sessions = e1.sessions_for(arm)
-        m = T.hops(1, box, 2, {j: s.speed_dps for j, s in sessions.items()},
-                   {j: s.accel_dps2 for j, s in sessions.items()}, 0.2, 0.2, "train")
         trial = T.Trial("e1_every_hops-s1_r1", m, "every", {}, 1)
-        checked = safety.route([trial], {}, safety.Checker(sessions, moving=safety.ARM_JOINTS))
+        checked = safety.route([trial], start, safety.Checker(sessions, moving=safety.ARM_JOINTS))
         assert checked.problems == []
         recorder.new_session(session_dir, [], arm, dry_run=True)
         e1.execute(arm, sessions, checked, session_dir, T.load() | {"poll_hz": 100.0}, say=lambda _t: None,
