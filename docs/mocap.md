@@ -212,10 +212,22 @@ streams, its rate, its longest gap and how still it reads. A body that prints NO
 not on the lab network. Dec 6, the arm at rest: all four bodies at 120 Hz, position scatter ≤ 0.06 mm, one 116 ms gap
 shared by all four (the relay; its health topic reported 27 frames dropped in 5 s).
 
-**Latency.** The relay forwards Motive's own clock (`camera_mid_exposure_ns`, `data_received_ns`, `transmit_ns`,
-`motive_timestamp`) beside our arrival stamp, so the relay's latency can be read per message once Motive's clock is tied
-to ours. The sync move (`docs/data.md`) measures the offset between `q_mocap` and `q_enc` per session either way, which
-is what the gap decomposition needs.
+**Timing.** The relay forwards Motive's own clock (`camera_mid_exposure_ns`, `data_received_ns`, `transmit_ns`,
+`motive_timestamp`) beside our arrival stamp. Arrival times are rough: the relay delivers frames in bursts, 5–150 ms
+after the least-delayed frame (21 ms median; Dec 8, Lab 1), so a 50 Hz grid read by arrival time missed about 30 % of
+moments. Motive's `motive_timestamp` runs every 8.333 ms without a gap, so `simgap.mocap.angles.pose_times` dates each
+pose by it, put on our clock by the least-delayed frame of the trial (stable within 1–2 ms over a trial). What that
+frame still took to arrive is measured by the sync moves (`docs/data.md`, `simgap.mocap.angles sync`): in Lab 1
+OptiTrack ran **12–13 ms** behind the encoders at the session's start and end alike (sync_r1, r2, r3), with 0.10–0.11°
+RMS left on the step. By arrival time instead it was 33–34 ms, 0.15–0.16° RMS. q_mocap is read at pose time minus
+that shift.
+
+**The wrist_roll drive slipped in Lab 1** (found Dec 9, from OptiTrack against the encoders, run by run). In DR train-1
+to train-5 of round 1, OptiTrack saw the gripper turn 63–96 % of the encoder's motion about wrist_roll's axis; from
+train-6 of round 1 (22:49) to the end of the session (every test run, DR and nominal, and all of round 2), 0–10 %,
+while the encoder turned 30–134° a run, and what was left off the fit stayed near 1°: the gripper did not roll.
+forearm_roll and wrist_pitch followed their encoders throughout (0.95–1.02 of their motion). Dec 7's 0.83 (`PLAN.md`
+P1) was most likely the same slip.
 
 **NatNet direct, for the balls.** `simgap.mocap.natnet` asks Motive once over unicast (NAT_CONNECT, then
 NAT_REQUEST_MODELDEF on port 1510) for its model definitions, which hold every body's balls in the body's own frame, and

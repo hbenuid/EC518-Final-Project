@@ -114,6 +114,10 @@ class Replay:
     t_s: np.ndarray                         # from the recording's first reading
     q_sim: dict[str, np.ndarray]            # the arm's degrees, every sim step
     q_enc: dict[str, tuple[np.ndarray, np.ndarray]]   # (t_s, degrees) as recorded
+    t0_ns: int = 0                          # the recording's clock at t_s = 0
+    motors: tuple[str, ...] = ()            # the order of ctrl's columns
+    ctrl: np.ndarray | None = None          # (steps, motors) the servo's target over each step, URDF rad: the ramp
+                                            # plus its feedforward. q_sim's row of a step is the state at its end.
 
     def rms(self) -> dict[str, float]:
         """RMS of q_sim - q_enc per joint, q_sim taken at each reading's time (e_motor, docs/experiments.md)."""
@@ -168,6 +172,7 @@ def replay(rec: Recording, m: mujoco.MjModel | None = None) -> Replay:
     k, n = 0, math.ceil((t_end - t0) / 1e9 / dt) + 1
     t_s = np.arange(n) * dt
     out = {j: np.empty(n) for j in ARM_JOINTS}
+    ctrl = np.empty((n, len(motors)))
     pos, vel = np.zeros(len(motors)), np.zeros(len(motors))
     for step in range(n):
         now_ns = t0 + step * dt * 1e9
@@ -182,12 +187,12 @@ def replay(rec: Recording, m: mujoco.MjModel | None = None) -> Replay:
         for i, j in enumerate(motors):
             p, v = ramps[j].step([goal[j]], dt)
             pos[i], vel[i] = p[0], v[0]
-        d.ctrl[act] = actuator.servo_ctrl(pos, vel, motors)
+        ctrl[step] = d.ctrl[act] = actuator.servo_ctrl(pos, vel, motors)
         mujoco.mj_step(m, d)
         for j in ARM_JOINTS:
             out[j][step] = d.qpos[qadr[j]]
     q_sim = {j: rec.from_urdf(j, np.degrees(out[j])) for j in ARM_JOINTS}
-    return Replay(t_s, q_sim, q_enc)
+    return Replay(t_s, q_sim, q_enc, t0, tuple(motors), ctrl)
 
 
 def _pinned_commit() -> str | None:

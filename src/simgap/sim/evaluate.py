@@ -73,16 +73,16 @@ def default_episode(env_id: str) -> float:
 
 
 def evaluate(env_id: str, checkpoint: str | Path, nworld: int = 256, hold: float | None = None, seed: int = 0,
-             device: str = "cpu") -> Settled:
+             device: str = "cpu", **env_args) -> Settled:
     """Run one episode in `nworld` worlds with each target held `hold` s (`default_hold`), and read the settled
-    errors."""
+    errors. env_args go to the task, e.g. `delta_policy` for a -Delta task."""
     hold = default_hold(env_id) if hold is None else hold
     from mujoco_playground._src.rl.rsl_rl import checkpoint as checkpoints
 
     torch.manual_seed(seed)
     episode = default_episode(env_id)
     policy_env, every = tasks.decide_every(env_id)  # a slower policy's actions, held over the POLICY_DT task's steps
-    wrapped, ppo = runner(policy_env, nworld, device, resample=(hold, hold), episode_seconds=episode)
+    wrapped, ppo = runner(policy_env, nworld, device, resample=(hold, hold), episode_seconds=episode, **env_args)
     ppo.load(checkpoints.read_checkpoint(str(checkpoint)), map_location=device)
     policy = ppo.get_inference_policy(device=device)
 
