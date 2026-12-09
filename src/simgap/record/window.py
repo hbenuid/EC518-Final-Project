@@ -21,13 +21,15 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
   there, and asks before anything moves. Then the view shows **orange, the arm as OptiTrack sees it; green, the sim
   preview** at the moment of its path the real arm is closest to (it may lag); and, with "encoder arm" ticked, **blue,
   the arm at its encoder angles**. Blue is hidden by default (the user's call, Dec 8: the encoders follow the sim within
-  1-2 deg, and no result uses them), but the policy and the stop still run on the encoders. The text gives every
-  joint's angle from each, and how far the arm is from the preview's path: more than 10 deg on any joint stops the run.
+  1-2 deg, and no result uses them), but the policy still runs on the encoders. The text gives every joint's angle
+  from each, and how far the arm is from the preview's path. That stops nothing (the user's call, Dec 8: where the sim
+  arm is must not stop a recording run); past 10 deg on a joint, the arm is outside the poses the check covered, and
+  the green arm and the text turn red.
 - **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
   arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
   goes silent for 0.25 s. **live guard** is unticked by default, so the OptiTrack watch is off unless ticked (the user's call,
   Dec 8, after Motive's misreads stopped two runs); the question before the arm moves says so, and each policy
-  trial's meta.json keeps `live_guard`. The 10 deg stop off the preview, the silent-board stop and STOP stay.
+  trial's meta.json keeps `live_guard`. The silent-board stop and STOP stay.
 - **Run time**: while the policy runs, its time (m:ss.ss of the planned total, the loop's own clock) is written big
   above the angles, and at the top of the video's panel.
 - **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`, nothing written over the arm, with
@@ -751,8 +753,8 @@ class RecordingApp(A.App):
         self.guard_reason = None
         watching = threading.Event()
         if not self.guard_wanted:
-            say("LIVE GUARD OFF (unticked): OptiTrack does not stop the run; the 10 deg stop off the preview, the "
-                "stop on a silent board and STOP still do")
+            say("LIVE GUARD OFF (unticked): OptiTrack does not stop the run, nor does the sim preview; the stop on a "
+                "silent board and STOP still do")
         elif self.logger is not None and self.registration is not None:
             guard = G.LiveGuard(self.registration, self.settings, self.urdf_map, safety.ARM_JOINTS)
             guard.clearance.measure(guard.urdf(self.live_enc))   # builds what it measures with, before moving
@@ -845,8 +847,7 @@ class RecordingApp(A.App):
             self.preview_row, self.stray, self.run_seg, self.run_elapsed = row, stray, seg, elapsed
 
         watching = self._guard(post, say, dry)
-        post(("status", (f"RUNNING{': ' + self.group_line if self.group_line else ''}. STOP or Esc stops every "
-                         f"motor; more than {P.TRACK_DEG:g} deg off the preview's path stops it too")))
+        post(("status", f"RUNNING{': ' + self.group_line if self.group_line else ''}. STOP or Esc stops every motor"))
         try:
             P.record(arm, sessions, policy, prev, check, session_dir, job.method, settings=self.settings,
                      dry_run=dry, stop=self.stop, on_sample=self._on_sample, on_step=on_step, mocap=self.logger,
@@ -919,7 +920,8 @@ class RecordingApp(A.App):
             self.model.geom_rgba[self.enc_geoms] = (0, 0, 0, 0)   # hidden: only a display; the run still uses them
         row = self.preview_row
         stray = self.stray if row is not None else None
-        self.show_sim(row, bad=bool(stray is not None and stray.max() > 0.8 * P.TRACK_DEG))
+        off = bool(stray is not None and stray.max() > P.TRACK_DEG)   # outside the checked poses; stops nothing
+        self.show_sim(row, bad=off)
         prev = self.plan.prev if self.plan is not None else None
         sim = P.to_arm(self.settings, prev.q[row]) if prev is not None and row is not None else {}
         lines = [f"{'arm deg':15s} {'encoder':>8s} {'OptiTrack':>9s} {'sim':>8s} {'off path':>8s}"]
@@ -940,11 +942,11 @@ class RecordingApp(A.App):
         if v is None and self.tracker is not None:
             lines.append("\nOptiTrack: no base body seen yet")
         body = "\n".join(lines)
-        worst = "" if stray is None else f"furthest off the preview's path: {stray.max():.1f} deg (stops at " \
-                                         f"{P.TRACK_DEG:g})"
+        worst = "" if stray is None else f"furthest off the preview's path: {stray.max():.1f} deg (no stop; past " \
+                                         f"{P.TRACK_DEG:g}, outside the checked poses)"
         trial = "\n".join(x for x in (self.group_line, self.trial or "") if x)
         self.info.configure(text=f"{head}\n{trial}\n{progress}\n{worst}\n\n{body}",
-                            fg="red" if stray is not None and stray.max() > 0.8 * P.TRACK_DEG else "black")
+                            fg="red" if off else "black")
         self.live_text = f"{trial}\n{progress or time.strftime('%H:%M:%S')}\n{head}\n{worst}\n\n{body}"
 
 

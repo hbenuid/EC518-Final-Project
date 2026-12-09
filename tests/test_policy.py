@@ -392,26 +392,48 @@ def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, 
     assert len(np.load(run / "moves.npz")["cmd_t_ns"]) >= 2
 
 
-def test_an_arm_off_the_preview_stops_every_motor_and_keeps_its_data(tmp_path, checker, monkeypatch):
-    """A preview 20 deg away from where the arm stands: the first step strays, 0xF7 goes to every board, and what
-    was recorded is kept as <trial>_stopped."""
+def off_preview():
+    """A preview 20 deg away (base_yaw) from the preset, where the dry-run arm stands, and the settings."""
     from robotic_arm.settings import load
 
     settings = load()
     start = P.to_urdf(settings, preset_deg())
     shifted = start + np.radians([20.0, 0, 0, 0, 0, 0])
     prev = straight(shifted, shifted, 2.0, [P.Target("t", (0.2, 0.0, 0.3), (1.0, 0.0, 0.0, 0.0), 2.0, "train")])
+    return settings, start, prev
+
+
+def test_an_arm_off_the_preview_stops_when_asked_and_keeps_its_data(tmp_path, checker, monkeypatch):
+    """With a stop asked for (track_deg), a preview 20 deg away from where the arm stands: the first step strays, 0xF7
+    goes to every board, and what was recorded is kept as <trial>_stopped."""
+    settings, start, prev = off_preview()
     session = tmp_path / "s_dry"
     with pytest.raises(P.Strayed), robot.connect(dry_run=True, start_deg=preset_deg()) as arm:
         fake = arm.fake
         sessions = {j: robot.session(j, arm) for j in P.JOINTS}
         P.record(arm, sessions, Toward(start), prev, P.PreviewCheck(), session, "test", settings=settings,
-                 dry_run=True, say=lambda _t: None)
+                 dry_run=True, say=lambda _t: None, track_deg=P.TRACK_DEG)
     assert fake is not None
     for board in fake.boards:
         assert any(f[0] == Cmd.EMERGENCY_STOP for f in fake.sent_to(board)), board
     stopped = session / "e2_pose_test_train_r1_stopped"
-    assert recorder.done(stopped) and "Strayed" in json.loads((stopped / "meta.json").read_text())["stopped"]
+    meta = json.loads((stopped / "meta.json").read_text())
+    assert recorder.done(stopped) and "Strayed" in meta["stopped"] and meta["track_check"]["track_deg"] == P.TRACK_DEG
+
+
+def test_an_arm_off_the_preview_is_not_stopped_by_default(tmp_path, checker):
+    """By default (the user's call, Dec 8) the sim preview stops nothing: the same run 20 deg off finishes, and its
+    log keeps how far off it was."""
+    settings, start, prev = off_preview()
+    session = tmp_path / "s_dry"
+    with robot.connect(dry_run=True, start_deg=preset_deg()) as arm:
+        sessions = {j: robot.session(j, arm) for j in P.JOINTS}
+        P.record(arm, sessions, Toward(start), prev, P.PreviewCheck(), session, "test", settings=settings,
+                 dry_run=True, say=lambda _t: None)
+    trial = session / "e2_pose_test_train_r1"
+    meta = json.loads((trial / "meta.json").read_text())
+    assert recorder.done(trial) and meta["stopped"] is None and meta["track_check"]["track_deg"] is None
+    assert meta["loop"]["stray_deg_max"] > P.TRACK_DEG
 
 
 def test_only_the_joints_named_move():
