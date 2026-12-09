@@ -90,7 +90,9 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   commit. Each clone turns it on once with `git config core.hooksPath .githooks`. `git commit --no-verify` skips it
   for one commit; the pre-PR checks still apply.
 - Test with `uv run pytest`. Tests never touch hardware, the network or a GPU. Hardware code is tested against a fake
-  bus.
+  bus. The suite runs in parallel, a worker per core (pytest-xdist, `pyproject.toml`); `-n0` runs it in one process,
+  for `--pdb` or `-s`. A test that waits on the simulated boards in real time shares the CPU with the others, so its
+  timing tolerances leave room for a busy machine.
 
 ## The real arm: safety rules
 

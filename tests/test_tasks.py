@@ -287,14 +287,16 @@ def test_pose_env_starts_holdable_with_a_bank_target_and_holds_the_gripper(dr):
         assert sim.model.dof_frictionloss[:, dof].max() <= tasks.FRICTION_RANGE[1] * k + 1e-6
 
 
-def test_evaluate_reads_settled_errors(tmp_path):
-    """An untrained policy, saved and read back: one reading per world and hold, the angle for the pose reach."""
+def test_evaluate_reads_settled_errors(tmp_path, monkeypatch):
+    """An untrained policy, saved and read back: one reading per world and hold, the angle for the pose reach. A 1 s
+    episode of two holds: the reads cover a whole episode, and 10 s of it took 15 s."""
     from simgap.sim import evaluate
 
+    monkeypatch.setattr(tasks, "EPISODE_SECONDS", 1.0)
     _, ppo = evaluate.runner("ArmReachPose", nworld=2)
     path = tmp_path / "model_0.pt"
     ppo.save(str(path))
-    settled = evaluate.evaluate("ArmReachPose", path, nworld=2, hold=5.0)
+    settled = evaluate.evaluate("ArmReachPose", path, nworld=2, hold=0.5)
     assert settled.angle is not None   # ArmReachPose has an orientation target
     assert settled.distance.shape == (4,) and settled.angle.shape == (4,)
     assert settled.speed.shape == (4,) and (settled.speed >= 0).all()

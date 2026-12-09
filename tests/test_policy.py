@@ -327,7 +327,9 @@ def test_a_dry_run_drives_the_preview_and_records_every_step(tmp_path, checker, 
         trial = P.record(arm, sessions, policy, prev, check, session, "test", settings=settings, dry_run=True,
                          say=lambda _t: None)
         moved = arm.read_positions(["base_yaw"])["base_yaw"].deg
-    assert moved == pytest.approx(6.0, abs=0.5)
+    # The stand-in policy steers on the simulated boards' readings, which come late: it ends 0.35 deg past the goal on
+    # an idle machine, past 0.5 with the CPU busy (parallel tests).
+    assert moved == pytest.approx(6.0, abs=1.0)
     assert trial.name == "e2_pose_test_train_r1" and recorder.done(trial)
     meta = json.loads((trial / "meta.json").read_text())
     assert meta["experiment"] == "E2" and meta["split"] == "train"
@@ -533,7 +535,8 @@ def test_a_groups_runs_chain_and_only_the_end_goes_back(tmp_path, checker, monke
                      say=lambda _t: None, checker=checker, workers=False, go_back_after=False)
             previews.append(prev)
             at = arm.read_positions(["base_yaw"])["base_yaw"].deg
-            assert at == pytest.approx([6.0, 10.0][k], abs=0.5)   # no way back: it holds at its target
+            assert at == pytest.approx([6.0, 10.0][k], abs=1.0)   # no way back: it holds at its target (late
+            # readings carry the stand-in policy past it, as in test_a_dry_run_drives_the_preview_and_records_every_step)
         assert check is not None
         assert P.go_back(arm, sessions, session, preset_deg(), checker, check.back, dry_run=True,
                          say=lambda _t: None, workers=False)
@@ -544,7 +547,8 @@ def test_a_groups_runs_chain_and_only_the_end_goes_back(tmp_path, checker, monke
     assert kinds == [("back",), ("policy",), ("policy",)]
     assert {p.name for p in session.iterdir() if p.name.startswith("e2_")} == {"e2_pose_test_test-01_r1",
                                                                                 "e2_pose_test_test-02_r1"}
-    assert previews[1].q[0] == pytest.approx(previews[0].q[-1], abs=np.radians(0.5))   # from where the first ended
+    # From where the first ended: where the arm stopped, which late readings can put past the first preview's end.
+    assert previews[1].q[0] == pytest.approx(previews[0].q[-1], abs=np.radians(1.0))
 
     sessions = {j: robot.session(j) for j in P.JOINTS}
     line, starts, back_at = P.chained(previews, check.back, sessions, settings)
