@@ -163,6 +163,11 @@ If used, report it as the variant.
 
 **Data budget.** [2] used 100 clips for 4 DoF. Lab 1 gives 150 target clips (35 min) for 5 joints.
 
+**Two fine-tunes** (P7, Dec 9). *[ours]* The frozen Δ fine-tunes both baselines: DR + Δ
+(`ArmReachPoseDash10-DR-Delta`, from M1's policy) is M3 as planned; nominal + Δ (`ArmReachPoseDash10-Delta`, from
+M0's) is the same fine-tuning without DR, added to see what Δ does on its own. Both ran on the arm in Lab 2 (results:
+`docs/experiments.md` E2).
+
 ## M4: actuator reality shaping [3]
 
 **Dropped Dec 8, for time** (`PLAN.md` D11). Its identification also needed speed-mode steps at acc 0, which the

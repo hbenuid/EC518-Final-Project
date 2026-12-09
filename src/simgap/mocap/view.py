@@ -166,12 +166,17 @@ def text(v: View, urdf_map: dict[str, tuple[float, float]], head: str) -> tuple[
 
 
 AGREE_DEG = 15.0   # the most a joint may differ, encoder vs OptiTrack, before a run: Dec 6 measured up to 7.7 (elbow)
+# Joints whose drive slips, so OptiTrack sees the link, not the motor: wrist_roll's gripper stopped rolling in Lab 1
+# (Dec 8) and was left so (PLAN.md P8). The check before a run leaves them out (the user's call, Dec 9: 64 deg apart
+# after three runs); a power cut still shows on the other joints, whose boards lose their counts with it.
+SLIPPING = ("wrist_roll",)
 
 
 def disagreements(v: View, enc_deg: dict[str, float], urdf_map: dict[str, tuple[float, float]],
-                  limit_deg: float = AGREE_DEG) -> tuple[list[str], list[str]]:
+                  limit_deg: float = AGREE_DEG, skip: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
     """Where the encoders and OptiTrack disagree by more than `limit_deg`, joint by joint, for the joints OptiTrack
-    pins down: the two joints between each pair of tracked links (R.CHAINS). Returns (problems, joints not checked).
+    pins down: the two joints between each pair of tracked links (R.CHAINS). Returns (problems, joints not checked);
+    the joints in `skip` are never checked.
 
     A board whose coordinate restarted (its power went off and back on) reads its home angle wherever the joint
     stands: Dec 7, at the preset, the encoders read the elbow, forearm_roll and wrist_pitch at their home angles,
@@ -180,7 +185,7 @@ def disagreements(v: View, enc_deg: dict[str, float], urdf_map: dict[str, tuple[
     for parent, child, joints in R.CHAINS:
         tracked = parent in v.tracked and child in v.tracked
         for j in joints:
-            if not tracked or j not in enc_deg:
+            if not tracked or j not in enc_deg or j in skip:
                 unchecked.append(j)
                 continue
             mocap = arm_deg(j, v.q_mocap[j], urdf_map)

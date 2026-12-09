@@ -695,7 +695,8 @@ def pose_env(
 def pose_dash_env(
     dr: bool = False, resample: tuple[float, float] = DASH_RESAMPLE, reward: str = POSE_REWARD,
     episode_seconds: float = DASH_EPISODE_SECONDS, bank_size: int = DASH_BANK_SIZE,
-    start_share: float = DASH_START_SHARE, policy_dt: float = C.POLICY_DT,
+    start_share: float = DASH_START_SHARE, policy_dt: float = C.POLICY_DT, still_weight: float = STILL_WEIGHT,
+    still_sigma: tuple[float, float] = (REACH_SIGMA[1], ORIENT_SIGMA[1]),
 ) -> config.Environment:
     """`pose_env` under the real arm's rules (PLAN.md P2), for the policy that runs on the arm.
 
@@ -703,14 +704,18 @@ def pose_dash_env(
     target. What else changes (the DASH_ constants): targets within `dash_bounds`, DASH_WIDEN joints on the
     dashboard's range in the sim's model too, targets also clear of the table and the arm (`pose_dash_bank`), longer
     holds and episodes, start_share of episodes from the dashboard's preset, and the wiggle penalties.
+    still_weight: the cost of joint speed near the target (STILL_WEIGHT; a stronger one for P7's calmer fine-tunes).
+    still_sigma: how near counts as near for that cost, (m, rad): the middle position and orientation kernels (3 cm,
+    17 deg). P7's fine-tunes with the delta model settle 4-7 cm off, where those barely reach.
     """
     return _pose_env(dr, resample, reward, episode_seconds, dashboard=True, bank_size=bank_size,
-                     start_share=start_share, policy_dt=policy_dt)
+                     start_share=start_share, policy_dt=policy_dt, still_weight=still_weight, still_sigma=still_sigma)
 
 
 def _pose_env(
     dr: bool, resample: tuple[float, float], reward: str, episode_seconds: float, *, dashboard: bool,
     bank_size: int = DASH_BANK_SIZE, start_share: float = 0.0, policy_dt: float = C.POLICY_DT,
+    still_weight: float = STILL_WEIGHT, still_sigma: tuple[float, float] = (REACH_SIGMA[1], ORIENT_SIGMA[1]),
 ) -> config.Environment:
     joints = POSE_JOINTS
     n = len(joints)
@@ -755,7 +760,7 @@ def _pose_env(
     if dashboard:
         rewards["still"] = config.Reward(
             _still_near_target, qd=qd, pos_a=target, pos_b=tip, rot_a=target_rot, rot_b=tip_rot,
-            sigma_pos=REACH_SIGMA[1], sigma_rot=ORIENT_SIGMA[1], weight=STILL_WEIGHT,
+            sigma_pos=float(still_sigma[0]), sigma_rot=float(still_sigma[1]), weight=still_weight,
         )
     metrics = {
         "distance": config.Metric(_distance, a=target, b=tip, reduce="last"),

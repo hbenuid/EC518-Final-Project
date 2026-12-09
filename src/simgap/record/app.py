@@ -644,7 +644,7 @@ class App:
         if v is None:   # the base was seen above, so the tracker has its anchor: not expected
             say("OptiTrack's arm could not be placed: nothing moved. Untick OptiTrack to run without it.")
             return False
-        problems, unchecked = V.disagreements(v, self.live_enc, self.urdf_map)
+        problems, unchecked = V.disagreements(v, self.live_enc, self.urdf_map, skip=V.SLIPPING)
         blind = [j for j in e1.DRIVEN if j in unchecked]
         if blind:
             missing = [b for b in R.BODIES if b not in bodies]

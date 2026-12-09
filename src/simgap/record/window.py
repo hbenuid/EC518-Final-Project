@@ -155,10 +155,14 @@ class RecordingApp(A.App):
     # would meet a PolicyPlan or a GroupPlan are overridden here, and pass an A.Plan on to App's.
     plan: PolicyPlan | GroupPlan | A.Plan | None   # ty: ignore[incompatible-attribute-override]
 
-    def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None):
+    def __init__(self, root: tk.Tk, checkpoint: Path | None = None, targets: Path | None = None,
+                 session: Path | None = None, method: str = "dr", run: str | None = None):
+        """session, method, run: what the boxes open on (default: today's _e2 folder, dr, the targets' first run)."""
         self.open_checkpoint = checkpoint if checkpoint is not None else newest_checkpoint()
         default = REPO / "configs" / "pose_targets.toml"
         self.open_targets = targets if targets is not None else (default if default.exists() else None)
+        self.open_session = session if session is not None else recorder.todays_session("e2")
+        self.open_method, self.open_run = method, run
         self.policies: dict[str, P.Policy] = {}
         self.from_preset: dict[tuple, PolicyPlan] = {}   # checked previews from the preset (`checked`)
         self.pause = threading.Event()                    # "stop after this run": a group ends between runs
@@ -236,15 +240,17 @@ class RecordingApp(A.App):
         self.run_box.pack(side="left", padx=2)
         self.targets_entry.bind("<FocusOut>", lambda _e: self._runs())
         self._runs()
+        if self.open_run and self.open_run in self.run_box.cget("values"):
+            self.run_box.set(self.open_run)
         ttk.Label(top, text="method").pack(side="left", padx=(6, 0))
         self.method = ttk.Entry(top, width=8)
-        self.method.insert(0, "dr")
+        self.method.insert(0, self.open_method)
         self.method.pack(side="left", padx=4)
         top2 = ttk.Frame(r, padding=(6, 0, 6, 6))
         top2.pack(fill="x")
         ttk.Label(top2, text="session").pack(side="left")
         self.session = ttk.Entry(top2, width=40)
-        self.session.insert(0, str(recorder.todays_session("e2")))
+        self.session.insert(0, str(self.open_session))
         self.session.pack(side="left", padx=4)
         self.mocap_on = tk.BooleanVar(value=True)
         ttk.Checkbutton(top2, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
@@ -455,7 +461,7 @@ class RecordingApp(A.App):
                 if group is None:
                     self.q.put(("plan", self.checked(policy, checkpoint, path, run, back, moving)))
                     return
-                runs, left_out = P.group_runs(Path(path).expanduser(), P.GROUPS[group])
+                runs, left_out = P.group_runs(Path(path).expanduser(), P.GROUPS[group], method)
                 sha = policy.describe().get("sha256")
                 n, left = P.round_left({r: P.recorded(session_dir, method, r, sha) for r in runs})
                 items, start = [], None
@@ -496,7 +502,7 @@ class RecordingApp(A.App):
                   f"{plan.total / 60:.1f} min of arm time"),
                  ("The arm goes from each run's last target straight to the next run's, and back to the preset "
                   "once, at the end. Between runs it holds still while the next is checked from where it stands.")]
-        lines += [f"left out: {r}, {P.LEFT_OUT[r]}" for r in plan.left_out]
+        lines += [f"left out: {r}, {P.left_out(plan.method)[r]}" for r in plan.left_out]
         for run, p in plan.items:
             if not p.check.ok:
                 lines += [f"{run}:", *p.lines]
@@ -686,7 +692,7 @@ class RecordingApp(A.App):
             if expand is not None and group is not None:   # a group run without its Check: list its runs here
                 post(("status", f"{group}: building the policy and listing the runs the session does not hold ..."))
                 policy = self.policy(expand.checkpoint)
-                runs, _ = P.group_runs(Path(expand.targets).expanduser(), P.GROUPS[group])
+                runs, _ = P.group_runs(Path(expand.targets).expanduser(), P.GROUPS[group], expand.method)
                 sha = policy.describe().get("sha256")
                 _, left = P.round_left({r: P.recorded(session_dir, expand.method, r, sha) for r in runs})
                 jobs = [Job(expand.checkpoint, expand.method, expand.targets, r) for r in left]
@@ -958,9 +964,13 @@ def main() -> None:
     parser.add_argument("--targets", type=Path,
                         help="the targets file (default: configs/pose_targets.toml if there, else bank targets for dry "
                              "runs)")
+    parser.add_argument("--session", type=Path, help="the session folder (default: today's, data/YYYY-MM-DD_e2)")
+    parser.add_argument("--method", default="dr", help="the trial names' method: dr (M1), nominal (M0), dr_delta ...")
+    parser.add_argument("--run", help="the run or group to open on, e.g. 'all test' (default: the targets' first)")
     args = parser.parse_args()
     root = tk.Tk()
-    RecordingApp(root, args.checkpoint, args.targets)
+    session = args.session.expanduser().resolve() if args.session is not None else None
+    RecordingApp(root, args.checkpoint, args.targets, session, args.method, args.run)
     root.mainloop()
 
 

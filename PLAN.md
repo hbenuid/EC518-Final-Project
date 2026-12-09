@@ -223,8 +223,54 @@ After the presentation:
       `runs/posedash_v4b_dr_delta_s{0,1,2}` and `runs/posedash_v4b_delta_s{0,1,2}`. Before fine-tuning, the DR pick
       settles 32 mm, 4.0° and 2.3 °/s from its targets in its own sim, and 70 mm, 12.0°, 2.9 °/s with Δ in the loop
       (64 worlds, `simgap.sim.evaluate`): the sim's guess at what OptiTrack will score on the arm.
-- [ ] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack. First, wrist_roll's drive
-      (belt, pulley, set screw): it slipped through Lab 1 (Status).
+      **Checked against Lab 1** (Dec 9; its test runs were never used to fit Δ). The settled tip's distance from its
+      target, median over the 9 test runs, last 2 s of each hold: M0 26 mm by its encoders, 59 mm by OptiTrack; M1
+      25 mm and 66 mm. The sims at 128 worlds: M0 31 mm plain and 58 mm with Δ, M1 31 mm and 69 mm. So the encoders
+      agree with the plain sim and OptiTrack with the sim with Δ, within 1–3 mm (different target sets; DR test-06
+      had no tip frames).
+      **Fine-tuned, Dec 9.** Settled medians in the nominal sim with Δ, 128 worlds, 14 s holds (distance, angle,
+      joint speed); every run resumes with a fresh critic (Playground's resume):
+      | policy | sim + Δ | plain sim |
+      |---|---|---|
+      | M0 `posedash_v4b_s2` | 58 mm, 11.9°, 1.7 °/s | 31 mm, 4.7°, 1.7 °/s |
+      | M1 `posedash_v4b_dr_s0` | 69 mm, 11.5°, 2.6 °/s | 31 mm, 4.6°, 2.0 °/s |
+      | **nominal + Δ seed 0** `posedash_v4b_delta_s0/model_1198` | **37 mm, 4.7°, 3.5 °/s** | 73 mm, 11.0°, 4.5 °/s |
+      | nominal + Δ seeds 1, 2 | 36–44 mm, 4.2–4.4°, 4.8–5.6 °/s | |
+      | **DR + Δ seed 0 (M3)** `posedash_v4b_dr_delta_s0/model_1198` | **43 mm, 5.1°, 4.8 °/s** | 76 mm, 10.7°, 4.1 °/s |
+      | DR + Δ seeds 1, 2 | 40–42 mm, 4.3–4.6°, 5.1–5.2 °/s | |
+      | seed 0s, 300 more at still −6 / −10 | 49–65 mm, 4.4–5.2°, 4.6–5.3 °/s | |
+      | from M0/M1, desired KL 0.002 (gentler steps) | 71–74 mm, 5.3–6.4°, 6.6–6.9 °/s | |
+      | seed 0s, 400 more, still −2 within 10 cm / 57° | 55–56 mm, 4.7–4.8°, 3.4–3.5 °/s | |
+
+      Fine-tuning with Δ lands 25–30 mm closer and cuts the angle from ~12° to ~5°, but doubles the wiggle, in both
+      sims. Δ's own jitter is small (0.01–0.02° a step, `simgap.analysis.delta_view`'s replays). The stillness cost
+      acts within 3 cm and 17° of the target, while these policies settle 4–7 cm off it (the real tip, which they
+      cannot see), so it barely applies; widening it calmed them only by giving the accuracy back. **The user picked
+      the two seed 0s** for the arm (Dec 9, ~02:10), run that night from `data/2026-12-09_e2` as `dr_delta` and
+      `nominal_delta`. Their previews from the preset pass every test target but test-04 (the way back takes the
+      gripper 4.4 cm and 2.7 cm above the table, under 5 cm), and for nominal + Δ test-07 (3.9 cm), which no group
+      runs. `simgap.analysis.finetune_video` films policies side by side on the same targets in the sim with Δ,
+      with the wiggle; `simgap.sim.view --delta` drives the arm by hand with Δ beside the original sim.
+- [x] P8 Lab 2: M0, M1 and M3 on the test targets, each 3 times, scored by OptiTrack. wrist_roll stays as in Lab 1
+      (the user's call, Dec 9): the loop still commands it and its motor turns, but the gripper does not roll (its
+      drive slipped, Status), so every policy behaves as trained; orientation is scored on the gripper's pointing
+      direction only, roll ignored. Tip position is unaffected: it lies on wrist_roll's axis.
+      Done Dec 9, 02:30–04:05, in three sessions, two power cuts apart (each re-homed): `data/2026-12-09_e2` (rest,
+      sync, M3 and M0 `all test`, M1 test-01 to 03 before the power went out), `data/2026-12-09_e2b` (one rest, then a
+      short cut one motor's power) and `data/2026-12-09_e2c` (rest, sync, nominal + Δ twice, M1, M0, M3). With Lab 1,
+      M0 ran 3 rounds, M1, M3 and nominal + Δ 2 each (the user's call: enough for the report). Copied to the user's
+      Desktop for Google Drive, not yet to SCC. The user's calls that night: wrist_roll left out of the
+      encoders-against-OptiTrack check (64° apart after three runs), the way back 4 cm off the table (DR + Δ's test-04
+      passes 4.4 cm), nominal + Δ's group without test-04 (2.5 cm), all in `docs/experiments.md`. Once the window's
+      way back (DR, e2c) sent nothing and was marked not done; the arm came back by `policy.go_back` run on its own,
+      the cause not found.
+      Settled tip distance by OptiTrack, median over the test targets, last 2 s of each hold, per round: M0 59, 67,
+      64 mm; M1 66, 65; M3 59, 48; nominal + Δ 40, 36. The sim with Δ had predicted 58, 69, 43 and 37. The tip's
+      spread over those 2 s (wiggle): nominal + Δ 3–6 mm, M0 5–13, M1 10–11, M3 14–18. Per target, rounds averaged,
+      Wilcoxon: nominal + Δ beats M0 on 6 of 7 (42 vs 60 mm, p = 0.047) and M1 on 7 of 7 (42 vs 63, p = 0.016); M3
+      beats M1 on 6 of 8 (51 vs 68, p = 0.20, not significant). M0 repeats within a few mm per target across rounds.
+      OptiTrack loses the tip at test-06 in most runs. `simgap.analysis.e2_scores` recomputes all of it from raw;
+      the results and what they show are in `docs/experiments.md` E2. Orientation is not scored yet (P9).
 - [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
       tip position and orientation errors, per-joint tracking against the sim preview, and E1's gap split.
       **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them

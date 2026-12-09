@@ -392,6 +392,26 @@ def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, 
     assert len(np.load(run / "moves.npz")["cmd_t_ns"]) >= 2
 
 
+def test_the_way_back_keeps_4_cm_off_the_table_and_the_policy_5(checker, monkeypatch):
+    """The user's call, Dec 9: DR+delta's test-04 ends where every way back takes the jaw 4.4 cm over the table. The
+    way back holds to BACK_FLOOR_M (4 cm); the policy's own poses still to the checker's 5 cm, put back after."""
+    from simgap.sim.clearance import FLOOR_M
+
+    monkeypatch.setattr(checker, "_cache", {})   # the module's checker: other tests' readings for the same poses
+    monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.044, "jaw_a_link", 0.05, ("a", "b")))
+    here = {j: 0.0 for j in P.JOINTS} | {"base_yaw": 8.0}
+    start = {j: 0.0 for j in P.JOINTS}
+    back = P.way_back(here, start, checker, 1.0, workers=False)
+    assert P.BACK_FLOOR_M == 0.04 and back.problems == []
+    assert checker.floor_m == FLOOR_M == 0.05
+    problem, _, _ = checker.pose(here, False, 1.0)
+    assert problem is not None and "jaw_a_link 4.4 cm above the table (needs 5)" in problem
+    monkeypatch.setattr(checker, "_cache", {})
+    monkeypatch.setattr(checker.clearance, "worst", lambda q: Reading(0.039, "jaw_a_link", 0.05, ("a", "b")))
+    back = P.way_back(here, start, checker, 1.0, workers=False)
+    assert back.problems and "(needs 4)" in back.problems[0]
+
+
 def off_preview():
     """A preview 20 deg away (base_yaw) from the preset, where the dry-run arm stands, and the settings."""
     from robotic_arm.settings import load
@@ -488,6 +508,11 @@ def test_a_group_takes_every_run_of_its_split_but_those_left_out():
     assert P.group_runs(PT.OUT, P.GROUPS["all train"]) == ([f"train-{i}" for i in range(1, 16)], [])
     runs, left_out = P.group_runs(PT.OUT, P.GROUPS["all test"])
     assert runs == [f"test-{i:02d}" for i in range(1, 11) if i != 7] and left_out == ["test-07"]
+    # nominal + delta's group also leaves out test-04 (Dec 9: its way back passes 2.5 cm over the table); no other's
+    runs, left_out = P.group_runs(PT.OUT, P.GROUPS["all test"], "nominal_delta")
+    assert runs == [f"test-{i:02d}" for i in range(1, 11) if i not in (4, 7)] and left_out == ["test-04", "test-07"]
+    assert P.group_runs(PT.OUT, P.GROUPS["all test"], "dr_delta")[1] == ["test-07"]
+    assert "test-04" in P.left_out("nominal_delta") and "test-04" not in P.left_out("dr")
 
 
 def _trial(session, name: str, *, sha="a", moving=None, stopped=None) -> None:
