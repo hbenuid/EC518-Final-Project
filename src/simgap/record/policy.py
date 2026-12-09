@@ -577,6 +577,10 @@ def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True,
 # then the rest, BACK_ORDERS in all, each order's poses measured in the clearance workers.
 BACK_FIRST = ("wrist_roll", "wrist_pitch", "forearm_roll", "elbow_pitch", "shoulder_pitch", "base_yaw")
 BACK_ORDERS = 8
+# The way back's table margin (the user's call, Dec 9): 4 cm, where the policy's own poses keep 5. DR+delta's test-04
+# ends in sim with the shoulder at -138.5 deg and the elbow at 82.7, and none of the orders tried back from there kept
+# the jaw more than 4.4 cm over the table.
+BACK_FLOOR_M = 0.04
 
 
 def _back_orders(first: Sequence[str] | None = None) -> list[tuple[str, ...]]:
@@ -633,8 +637,8 @@ class _Measured:
 
 def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: safety.Checker, load_cap: float,
              first: Sequence[str] | None = None, workers: bool = True) -> safety.Checked:
-    """The one-joint moves from `here` back to `start` (arm degrees), checked: the first of `_back_orders(first)`
-    whose every pose passes, else the first order's problems. Each order's poses are measured in the workers first
+    """The one-joint moves from `here` back to `start` (arm degrees), checked with the table BACK_FLOOR_M away: the
+    first of `_back_orders(first)` whose every pose passes, else the first order's problems. Each order's poses are measured in the workers first
     (`workers`), so an order takes seconds, not minutes."""
     goal = {j: float(start[j]) for j in JOINTS}
     here = {j: float(here[j]) for j in JOINTS}
@@ -642,6 +646,7 @@ def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: saf
     inner = checker.clearance
     measured = _Measured(inner)
     checker.clearance = measured   # ty: ignore[invalid-assignment]  # stands in for the Clearance: all but `worst` passes through
+    floor, checker.floor_m = checker.floor_m, BACK_FLOOR_M
     try:
         for order in _back_orders(first):
             if workers:
@@ -655,6 +660,7 @@ def way_back(here: Mapping[str, float], start: Mapping[str, float], checker: saf
                 return checked
     finally:
         checker.clearance = inner
+        checker.floor_m = floor
     if out is None:
         raise ValueError("no order to check the way back in")
     return out
@@ -1119,15 +1125,29 @@ LEFT_OUT = {   # runs no group takes, and why; each can still be run on its own
     "test-07": "the nominal policy (posedash_v4b_s2) ends it with the shoulder at -150 deg, and every way back from "
                "there puts the gripper into the table, so neither policy runs it (the user's call, Dec 8)",
 }
+LEFT_OUT_BY_METHOD = {   # runs one method's group does not take, and why; each can still be run on its own
+    "nominal_delta": {
+        "test-04": "nominal + delta (posedash_v4b_delta_s0) ends it with the shoulder at -141.5 deg and the elbow at 84, "
+                   "and every way back from there takes the gripper 2.5 cm over the table, under the way back's 4 cm "
+                   "(the user's call, Dec 9)",
+    },
+}
 PRESET_DEG = 2.0   # a grouped run starts only with every joint this close to the preset (0), where the last one left it
 
 
-def group_runs(path: Path, split: str) -> tuple[list[str], list[str]]:
-    """The runs of `split` in a targets file, in its order, but LEFT_OUT's; and those it left out."""
+def left_out(method: str = "") -> dict[str, str]:
+    """The runs a group by `method` leaves out, and why: LEFT_OUT's, and the method's own (LEFT_OUT_BY_METHOD)."""
+    return LEFT_OUT | LEFT_OUT_BY_METHOD.get(method, {})
+
+
+def group_runs(path: Path, split: str, method: str = "") -> tuple[list[str], list[str]]:
+    """The runs of `split` in a targets file, in its order, but those a group by `method` leaves out (`left_out`);
+    and those it left out."""
     with Path(path).open("rb") as f:
         cfg = tomllib.load(f)
     names = dict.fromkeys(t["run"] for t in cfg.get("target", []) if t.get("run") and t.get("split") == split)
-    return [r for r in names if r not in LEFT_OUT], [r for r in names if r in LEFT_OUT]
+    out = left_out(method)
+    return [r for r in names if r not in out], [r for r in names if r in out]
 
 
 def recorded(session_dir: Path, method: str, run: str, sha256: str | None) -> int:

@@ -105,7 +105,8 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
     table, the arm itself, the torque (`simgap.record.safety`)
   - with OptiTrack streaming, checks the encoders against it before anything moves, and moves nothing if a driven
     joint is more than 15° off or not seen: a motor power cut restarts the boards' counts and the homing check can
-    still pass (`docs/robotic_arm.md`)
+    still pass (`docs/robotic_arm.md`). wrist_roll is left out while its drive slips (the user's call, Dec 9:
+    `simgap.mocap.view.SLIPPING`)
   - while it moves, stops the run (0xF7 to every board) when a polled board answers nothing for 0.25 s, and, with
     OptiTrack, when the arm OptiTrack sees comes within 3 cm of the table or 5 mm of itself, or a joint drifts 20° from
     its encoder (`simgap.record.guard`). Stopping halts commanded motion; it cannot hold a joint that lost power.

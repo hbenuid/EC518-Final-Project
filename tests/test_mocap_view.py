@@ -254,3 +254,22 @@ def test_disagreements_name_the_joints_the_encoders_got_wrong():
     _, unchecked = V.disagreements(v, enc | {"wrist_pitch": 0.0}, urdf_map)
     assert set(unchecked) == {"base_yaw", "shoulder_pitch", "elbow_pitch", "forearm_roll"}
     assert math.isclose(V.AGREE_DEG, 15.0)
+
+
+def test_disagreements_leave_out_a_slipping_drive():
+    """wrist_roll's drive slips (Lab 1), so OptiTrack's gripper wanders from its encoder: Dec 9, 64 deg after three
+    runs. The check before a run leaves it out, naming it as not checked, and still checks the other joints."""
+    from simgap.mocap import view as V
+
+    links = ("base_link", "upper_arm_link", "forearm_link", "wrist_roll_link")
+    q_mocap = {j: 0.0 for j in V.R.ARM_JOINTS}
+    urdf_map = {j: (0.0, 1.0) for j in V.R.ARM_JOINTS}
+    enc = {j: 0.0 for j in V.R.ARM_JOINTS} | {"wrist_roll": -63.9}
+    v = V.View(links={}, tracked=set(links), q_mocap=q_mocap, q_enc=None, off_axis_deg={})
+    problems, _ = V.disagreements(v, enc, urdf_map)
+    assert len(problems) == 1 and problems[0].startswith("wrist_roll")
+    assert V.SLIPPING == ("wrist_roll",)
+    problems, unchecked = V.disagreements(v, enc, urdf_map, skip=V.SLIPPING)
+    assert problems == [] and unchecked == ["wrist_roll"]
+    problems, _ = V.disagreements(v, enc | {"elbow_pitch": 40.0}, urdf_map, skip=V.SLIPPING)
+    assert len(problems) == 1 and problems[0].startswith("elbow_pitch")

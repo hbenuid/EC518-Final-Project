@@ -163,7 +163,9 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 - **The encoders against OptiTrack before every run.** Both recording windows (the current one and E1's outdated one) refuse to
   move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
   three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing
-  (`docs/robotic_arm.md`).
+  (`docs/robotic_arm.md`). wrist_roll is left out (`view.SLIPPING`, the user's call, Dec 9): its drive slips (Lab 1),
+  so OptiTrack sees the gripper, not the motor, and Lab 2 stopped on it 64° apart after three runs. A power cut still
+  shows on the other joints, whose boards lose their counts with it.
   After re-homing, Dec 7 at the preset, with the five-ball upper arm (OptiTrack minus the dashboard): base_yaw −1.9°,
   shoulder −3.4°, elbow −0.4°, forearm_roll +2.0°, wrist_pitch −0.7°, wrist_roll −10.1°.
 - **The live guard, during every run** (`simgap.record.guard`, the user's ask, Dec 7): ten times a second the window

@@ -37,7 +37,7 @@ from simgap.record.trajectories import Motion, Trial
 from simgap.robot.arm import Session
 from simgap.sim import constants as C
 from simgap.sim import scene
-from simgap.sim.clearance import SLACK_DEG, Clearance, Reading, lowest
+from simgap.sim.clearance import FLOOR_M, SLACK_DEG, Clearance, Reading, lowest
 
 STEP_DEG = 5.0      # poses checked along every move and trial at least this often (the 10 deg slack covers between)
 REGION_STEP_DEG = 5.0   # a box's grid
@@ -97,6 +97,7 @@ class Checker:
         self.step_deg = step_deg
         self.moving = tuple(j for j in sessions if j in C.DRIVEN) if moving is None else tuple(moving)
         self.clearance = Clearance(moving=self.moving)
+        self.floor_m = FLOOR_M    # the table margin `pose` and `sweep` hold to (the policy loop's way back: less)
         self.model = scene.arm("all").compile()
         self.data = mujoco.MjData(self.model)
         self.motors = [j for j in C.JOINTS]
@@ -123,7 +124,8 @@ class Checker:
 
     def pose(self, pose: Mapping[str, float], on_trial: bool, load_cap: float) -> tuple[str | None, Reading, float]:
         """(the problem, or None; the closest approach; the load share) for one pose."""
-        key = (tuple(round(pose.get(j, 0.0), 2) for j in ARM_JOINTS), on_trial, round(load_cap, 4))
+        key = (tuple(round(pose.get(j, 0.0), 2) for j in ARM_JOINTS), on_trial, round(load_cap, 4),
+               self.floor_m)
         if key in self._cache:
             return self._cache[key]
         problems = []
@@ -140,7 +142,7 @@ class Checker:
         if share > load_cap + 1e-9:
             problems.append(f"needs {share:.0%} of a motor's torque (at most {load_cap:.0%})")
         reading = self.clearance.worst(self.urdf(pose))
-        if (p := reading.problem()) is not None:
+        if (p := reading.problem(self.floor_m)) is not None:
             problems.append(p)
         out = ("; ".join(problems) or None, reading, share)
         self._cache[key] = out
@@ -167,7 +169,7 @@ class Checker:
                     at = dict(pose) | {joint: float(end)}
                     reading = self.clearance.worst(self.urdf(at))
                     readings.append(reading)
-                    if (p := reading.problem()) is not None:
+                    if (p := reading.problem(self.floor_m)) is not None:
                         problems.append(f"{joint} at {end:.1f}, {SLACK_DEG:g} deg slack ({_pose_text(at)}): {p}")
         return problems, lowest(readings), max(shares)
 
