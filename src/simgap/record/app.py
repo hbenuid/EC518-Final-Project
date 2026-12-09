@@ -193,6 +193,7 @@ class App:
         self.run_step: int | None = None
         self.run_step_at: float = 0.0                    # monotonic time the running step began
         self.guard_reason: str | None = None             # why the live guard stopped the run, if it did
+        self.guard_wanted = True                         # the recording window's "live guard" box, read at Run
         self.run_started: float = 0.0                    # monotonic time the run's first step began
         self.run_dir: Path | None = None                 # the running session's folder
         self.video: TrialVideo | None = None
@@ -558,7 +559,9 @@ class App:
 
                 self.guard_reason = None
                 watching = threading.Event()
-                if self.logger is not None and self.registration is not None:
+                if not self.guard_wanted:
+                    say("LIVE GUARD OFF (unticked): OptiTrack does not stop the run")
+                elif self.logger is not None and self.registration is not None:
                     guard = G.LiveGuard(self.registration, self.settings, self.urdf_map, e1.moving_for(what))
                     guard.clearance.measure(guard.urdf(self.live_enc))   # builds what it measures with, before moving
                     watching.set()
@@ -722,7 +725,11 @@ class App:
                 self.stop_lbl.configure(bg="#b0b0b0")
                 self._controls(True)
                 self.set_status("run ended")
-                self.on_check()
+                self.after_run_check()
+
+    def after_run_check(self) -> None:
+        """Once a run ends: check again what the window shows, from where the arm now stands."""
+        self.on_check()
 
     def end_video(self, saved: bool = False) -> None:
         """Close the trial's video: named <trial>.mp4 if its data was saved, left .partial.mp4 if not."""

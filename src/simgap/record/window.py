@@ -7,7 +7,8 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
 
 - **Pick** the policy (a checkpoint, by default the chosen DR policy v4b; empty: an untrained one, for dry runs), the
   targets (P3's configs/pose_targets.toml and one of its runs: test-01 ... test-10, train-1 ... train-6; empty: three
-  of the task's own bank targets, for dry runs) and the session folder, then **Check**: the policy runs in sim from
+  of the task's own bank targets, for dry runs) and the session folder, then **Check** (optional since Dec 8: Run
+  previews and checks each run again from where the arm stands, and picking `policy` no longer starts it): the policy runs in sim from
   the dashboard's preset through the targets (`simgap.record.policy.plan`), asked as often as it was trained to be
   (every 0.1 s for v4b), and every pose of it is checked (the dashboard's limits, the torque, 5 cm off the table,
   1 cm between parts, the driven joints 10 deg either side). With "back to the start", so are the one-joint moves
@@ -24,7 +25,9 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
   joint's angle from each, and how far the arm is from the preview's path: more than 10 deg on any joint stops the run.
 - **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
   arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
-  goes silent for 0.25 s.
+  goes silent for 0.25 s. **live guard** is unticked by default, so the OptiTrack watch is off unless ticked (the user's call,
+  Dec 8, after Motive's misreads stopped two runs); the question before the arm moves says so, and each policy
+  trial's meta.json keeps `live_guard`. The 10 deg stop off the preview, the silent-board stop and STOP stay.
 - **Run time**: while the policy runs, its time (m:ss.ss of the planned total, the loop's own clock) is written big
   above the angles, and at the top of the video's panel.
 - **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`, nothing written over the arm, with
@@ -34,8 +37,9 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
   the preset, each next where the one before ended, and only the last goes back to the preset. Check checks the
   chain as it will run, each run with a way back to the preset from its end (a group can end after any run), and the
   timeline plays all of it, then the way back; click a row to go to it. Run asks once, after the first run's check
-  from where the arm stands, which must be the preset (within `P.PRESET_DEG`). Before each next run the arm holds at
-  the last target while the encoders are checked against OptiTrack and the run is checked again from there; a refusal
+  from where the arm stands, which must be the preset (within `P.PRESET_DEG`), and its encoder check against
+  OptiTrack. Before each next run the arm holds at the last target while the run is checked again from there, but the
+  encoders are not checked against OptiTrack again (the user's call, Dec 8; the live guard still watches); a refusal
   ends the group and brings the arm back to the preset, checked from where it stands (`P.go_back`), unless the
   encoders cannot be trusted. STOP stops the run and the group, the arm where it is; "stop after this run" ends the
   group between runs and brings the arm back. A group skips the runs the session already holds (`P.recorded`:
@@ -216,7 +220,7 @@ class RecordingApp(A.App):
         self.what = ttk.Combobox(top, values=WHAT, width=7, state="readonly")
         self.what.set("policy")
         self.what.pack(side="left", padx=(4, 10))
-        self.what.bind("<<ComboboxSelected>>", lambda _e: self.on_check())
+        self.what.bind("<<ComboboxSelected>>", lambda _e: self._on_what())
         ttk.Label(top, text="policy").pack(side="left")
         self.ckpt = ttk.Entry(top, width=36)
         self.ckpt.insert(0, str(self.open_checkpoint or ""))
@@ -246,6 +250,11 @@ class RecordingApp(A.App):
         ttk.Checkbutton(top2, text="dry run (simulated arm)", variable=self.dry).pack(side="left", padx=4)
         self.show_enc = tk.BooleanVar(value=False)   # the blue encoder arm: hidden by default (the user's call, Dec 8)
         ttk.Checkbutton(top2, text="encoder arm", variable=self.show_enc).pack(side="left", padx=4)
+        # The live guard (simgap.record.guard), off unless ticked: the user's call, Dec 8, after Motive's misreads of
+        # the forearm and the gripper stopped two runs of all train with the arm fine.
+        self.guard_on = tk.BooleanVar(value=False)
+        self.guard_box = ttk.Checkbutton(top2, text="live guard", variable=self.guard_on)
+        self.guard_box.pack(side="left", padx=4)
         self.back = tk.BooleanVar(value=True)
         ttk.Checkbutton(top2, text="back to the start", variable=self.back).pack(side="left", padx=4)
         ttk.Label(top2, text="move only").pack(side="left", padx=(6, 0))
@@ -328,7 +337,7 @@ class RecordingApp(A.App):
     def _controls(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
         for w in (self.check_btn, self.run_btn, self.session, self.ckpt, self.targets_entry, self.method,
-                  self.move_only):
+                  self.move_only, self.guard_box):
             w.configure(state=state)
         for w in (self.run_box, self.what):
             w.configure(state="readonly" if enabled else "disabled")
@@ -391,6 +400,21 @@ class RecordingApp(A.App):
                                  moving=moving, back_to=preset, load_from=preset)
             self.from_preset[key] = PolicyPlan(prev, check)
         return self.from_preset[key]
+
+    def _on_what(self) -> None:
+        """Rest and sync are checked as soon as they are picked (seconds). A policy run is not: its Check is optional
+        (the user's call, Dec 8), a preview of the whole run, since Run previews and checks every run again from where
+        the arm stands before it moves."""
+        if self.what.get() in SESSION:
+            self.on_check()
+        else:
+            self.set_status("policy: Run checks each run from where the arm stands before it moves; Check (optional) "
+                            "previews the whole run first")
+
+    def after_run_check(self) -> None:
+        """After a run, only rest and sync are checked again on their own (a policy run's Check is optional)."""
+        if self.what.get() in SESSION:
+            self.on_check()
 
     def on_check(self) -> None:
         if self.busy:
@@ -570,15 +594,15 @@ class RecordingApp(A.App):
     # ---- the run -----------------------------------------------------------------------------------------------------
 
     def on_run(self) -> None:
-        if self.busy or self.plan is None:
+        if self.busy:
             return
+        self.guard_wanted = self.guard_on.get()
         what = self.what.get()
         group = self.run_box.get() if what not in SESSION and self.run_box.get() in P.GROUPS else None
-        want = A.Plan if what in SESSION else GroupPlan if group else PolicyPlan
-        if not isinstance(self.plan, want):
-            messagebox.showerror("Cannot run", f"The preview is not of {group or what}: press Check first.")
-            return
         if what in SESSION:
+            if not isinstance(self.plan, A.Plan):
+                messagebox.showerror("Cannot run", f"The preview is not of {what}: press Check first.")
+                return
             A.App.on_run(self)
             return
         dry = self.dry.get()
@@ -596,25 +620,30 @@ class RecordingApp(A.App):
             return
         method = self.method.get().strip() or "dr"
         session_dir = self.session_dir(dry)
+        # Check is optional (the user's call, Dec 8): every run is previewed and checked again from where the arm
+        # stands before it moves (_one_run). A Check of these very choices that failed still stops Run here.
         minutes = 0.0
-        if isinstance(self.plan, GroupPlan):
-            plan = self.plan
-            if plan.key() != (run, method, checkpoint, path, session_dir) or moving or not self.back.get():
-                messagebox.showerror("Cannot run", f"{run}'s check was for other choices (policy, targets, method, "
-                                                   "session, dry run, move only, back): press Check first.")
+        expand = None   # a group run without its Check: the worker lists its runs
+        if group is not None:
+            if moving or not self.back.get():
+                messagebox.showerror("Cannot run", f"{run} moves every joint and goes back to the preset: empty "
+                                                   "'move only' and tick 'back to the start'.")
                 return
-            if not plan.ok:
-                messagebox.showerror("Cannot run", f"A run of {run} failed its check: nothing may move.")
-                return
-            jobs = [Job(checkpoint, method, path, r) for r, _ in plan.items]
-            minutes = plan.total / 60
-        elif isinstance(self.plan, PolicyPlan):
-            if not self.plan.check.ok:
+            plan = self.plan if isinstance(self.plan, GroupPlan) else None
+            if plan is not None and plan.key() == (run, method, checkpoint, path, session_dir):
+                if not plan.ok:
+                    messagebox.showerror("Cannot run", f"A run of {run} failed its check: nothing may move.")
+                    return
+                jobs = [Job(checkpoint, method, path, r) for r, _ in plan.items]
+                minutes = plan.total / 60
+            else:
+                jobs, expand = [], Job(checkpoint, method, path, run)
+        else:
+            plan = self.plan if isinstance(self.plan, PolicyPlan) else None
+            if plan is not None and plan.prev.targets[0].run == run and not plan.check.ok:
                 messagebox.showerror("Cannot run", "The preview failed its check: nothing may move.")
                 return
             jobs = [Job(checkpoint, method, path, run, moving)]
-        else:   # not reached: a rest or sync plan ran above
-            return
         if dry:
             self.say(f"dry run: recording into {session_dir}")
         self.run_dir = session_dir
@@ -638,12 +667,12 @@ class RecordingApp(A.App):
         with_mocap = self.mocap_on.get() and not dry
         if self.registration is not None and with_mocap:
             self.tracker = V.Tracker(R.Registration.load(self.registration), R.ArmFK())
-        args = (session_dir, dry, with_mocap, self.back.get(), jobs, group, minutes)
+        args = (session_dir, dry, with_mocap, self.back.get(), jobs, group, minutes, expand)
         self.worker = threading.Thread(target=self._run_policy, args=args, daemon=True)
         self.worker.start()
 
     def _run_policy(self, session_dir: Path, dry: bool, with_mocap: bool, back: bool, jobs: list[Job],
-                    group: str | None, minutes: float) -> None:
+                    group: str | None, minutes: float, expand: Job | None = None) -> None:
         """The jobs, one after another on one connection: a single run, or a group's runs, chained (each from where
         the one before ended; only the last goes back to the preset). The first stop or refusal ends them all: after
         a refusal between runs, the arm goes back to the preset, checked from where it stands, unless the encoders
@@ -652,6 +681,13 @@ class RecordingApp(A.App):
         say = lambda text: post(("say", text))   # noqa: E731
         done = 0
         try:
+            if expand is not None and group is not None:   # a group run without its Check: list its runs here
+                post(("status", f"{group}: building the policy and listing the runs the session does not hold ..."))
+                policy = self.policy(expand.checkpoint)
+                runs, _ = P.group_runs(Path(expand.targets).expanduser(), P.GROUPS[group])
+                sha = policy.describe().get("sha256")
+                _, left = P.round_left({r: P.recorded(session_dir, expand.method, r, sha) for r in runs})
+                jobs = [Job(expand.checkpoint, expand.method, expand.targets, r) for r in left]
             with robot.connect(dry_run=dry, start_deg={j: 0.0 for j in safety.ARM_JOINTS}) as arm:
                 sessions = e1.sessions_for(arm)
                 if with_mocap:
@@ -714,7 +750,10 @@ class RecordingApp(A.App):
         """The live guard, watching while the returned event is set (clear it when the arm stops moving)."""
         self.guard_reason = None
         watching = threading.Event()
-        if self.logger is not None and self.registration is not None:
+        if not self.guard_wanted:
+            say("LIVE GUARD OFF (unticked): OptiTrack does not stop the run; the 10 deg stop off the preview, the "
+                "stop on a silent board and STOP still do")
+        elif self.logger is not None and self.registration is not None:
             guard = G.LiveGuard(self.registration, self.settings, self.urdf_map, safety.ARM_JOINTS)
             guard.clearance.measure(guard.urdf(self.live_enc))   # builds what it measures with, before moving
             watching.set()
@@ -746,7 +785,9 @@ class RecordingApp(A.App):
         """One policy run, from reading where the arm stands to its way back (only if `last`: a group's other runs
         leave the arm at their last target, for the next to start from). Returns "recorded" and the run's checked
         plan; or, nothing moved, "refused" (the arm may go back to the preset) or "stay" (it may not: the encoders
-        cannot be trusted, or it was never moved). A group's first run starts at the preset, and only it asks."""
+        cannot be trusted, or it was never moved). A group's first run starts at the preset, and only it asks. Only
+        it checks the encoders against OptiTrack, too (the user's call, Dec 8: the check between runs stopped the first
+        `all train` when Motive misread the forearm by 17 deg); the live guard watches every run."""
         policy, targets = self.policy(job.checkpoint), self.targets(job.targets, job.run)
         read = arm.read_positions(list(safety.ARM_JOINTS), timeout=0.3)
         missing = [j for j in safety.ARM_JOINTS if j not in read]
@@ -761,7 +802,7 @@ class RecordingApp(A.App):
                 say(f"not at the preset ({', '.join(off)} deg; a group starts there, within {P.PRESET_DEG:g} deg): "
                     "nothing moved. Bring the arm to the preset from the dashboard and close it.")
                 return "stay", None
-        if self.logger is not None and not self._encoders_agree_with_optitrack(say):
+        if (first or group is None) and self.logger is not None and not self._encoders_agree_with_optitrack(say):
             return "stay", None
         post(("status", f"previewing and checking {job.run or 'the run'} from where the arm stands ..."))
         start = {j: self.live_enc[j] for j in P.JOINTS}
@@ -779,13 +820,16 @@ class RecordingApp(A.App):
                         f"{len(prev.targets)} targets"
                         + (", then each joint goes back to where it stands now, one at a time" if back else ""))
             else:
-                text = (f"{dry_text}{group} by {job.method}: {runs} runs, one after another, {minutes:.1f} min of arm "
-                        "time. The arm goes from each run's last target straight to the next run's, and back to the "
-                        "preset once, at the end, one joint at a time. Before each run, the encoders must agree with "
-                        "OptiTrack and the run pass its check again from where the arm stands (it holds still "
-                        "meanwhile); you are not asked again. STOP (Esc) stops the run and the group, the arm where it "
+                how_long = f"{minutes:.1f} min of arm time" if minutes else "not previewed as a whole (no Check)"
+                text = (f"{dry_text}{group} by {job.method}: {runs} runs, one after another, {how_long}. "
+                        "The arm goes from each run's last target straight to the next run's, and back to the "
+                        "preset once, at the end, one joint at a time. Before each next run, the run must pass its check "
+                        "again from where the arm stands (it holds still meanwhile); the encoders are checked against "
+                        "OptiTrack only now, and the live guard, if ticked, watches every run. You are not asked again. STOP (Esc) stops the run and the group, the arm where it "
                         "is; 'stop after this run' ends the group between runs and brings the arm back to the preset")
             answer, ready = {}, threading.Event()
+            if not self.guard_wanted:
+                text = "LIVE GUARD OFF: OptiTrack will not stop the run. " + text
             post(("confirm", text + f", into {session_dir.name}.\n\nTable clear, base screwed down, power switch "
                                     "in reach?", answer, ready))
             while not ready.wait(0.1):
@@ -806,7 +850,7 @@ class RecordingApp(A.App):
         try:
             P.record(arm, sessions, policy, prev, check, session_dir, job.method, settings=self.settings,
                      dry_run=dry, stop=self.stop, on_sample=self._on_sample, on_step=on_step, mocap=self.logger,
-                     say=say, on_start=lambda name: post(("video", name)),
+                     say=say, extra={"live_guard": self.guard_wanted}, on_start=lambda name: post(("video", name)),
                      on_saved=lambda name: post(("saved", name)), checker=self.checker_for(),
                      on_back=lambda: self._backing(post), go_back_after=last)
         finally:
