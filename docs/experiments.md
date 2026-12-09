@@ -157,7 +157,7 @@ targets. The targets file itself is unchanged: test-07 is still a test target, n
 
 **Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.window`. Name the policy's
 checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
-then Check (the preview from the preset, every pose checked) and Run (connect, the encoders against OptiTrack, the
+then Check (the preview from the preset, every pose checked; optional since Dec 8, the user's call, as Run checks each run again from where the arm stands) and Run (connect, the encoders against OptiTrack, the
 preview again from where the arm stands, a last confirmation). The policy is asked as often as it was trained to be
 (every 0.1 s for v4b). After the run's targets, each joint goes back to the preset, one at a time, checked again from
 where the arm stopped; if that check fails, nothing moves and the arm is brought back from the dashboard. The first
@@ -170,9 +170,19 @@ to the preset once, at the end. Check checks the chain as it will run, each run 
 end (a group can end after any run), and the timeline plays all of it. Every run of a group may load a motor as
 much as a run from the preset may, 4 % over the preset's (86.4 %), not only 4 % over the pose the run before left it
 in (the user's call, Dec 8: chained, train-7 started from a light pose and needed 80.0 % against an 80 % floor). Run
-asks once; the arm must stand at the preset (within 2°). Before each next run the arm holds at its last target while the encoders are checked against
-OptiTrack and the run is checked again from there (10–30 s); a refusal ends the group and brings the arm back to the
-preset, checked from where it stands. STOP stops the run and the group, the arm where it is; "stop after this run"
+asks once; the arm must stand at the preset (within 2°), and its encoders are checked against OptiTrack there. Before
+each next run the arm holds at its last target while the run is checked again from there (10–30 s); a refusal ends the
+group and brings the arm back to the preset, checked from where it stands. That re-check cannot go: the policy reacts
+to where the arm is, so a run started a degree from where the sim's chain left it takes another path (Dec 8, on the
+simulated boards: base_yaw 10.2° off the chain's preview 8 s into its second run), and only a preview from the real
+start is a check of the poses it will pass through. The sim's own chain, never re-started from the arm, is
+deterministic, so analysis can replay it from the preset to compare with the whole real chain. The encoders are not
+checked against OptiTrack between runs (the user's call, Dec 8): that check stopped the first `all train` after
+train-1, when Motive misread the forearm by 17° with the wrist folded against it (the tip, past the forearm, did not
+move). The live guard still watches every run, unless its box is unticked: the next run of that `all train` stopped
+on the live guard 3 s into train-2, when Motive misread the gripper (OptiTrack's wrist_pitch 20° off its encoder;
+the gripper body turned 7° in 0.5 s while it stayed put, and Motive's fit error rose from 3 to 5 mm), so the user
+had the recording window get a "live guard" box (Dec 8). Each policy trial's `meta.json` says whether it was on. STOP stops the run and the group, the arm where it is; "stop after this run"
 ends the group between runs and brings the arm back. A group skips the runs the session already holds (finished,
 every joint moving, the same checkpoint), so Run again goes on where it stopped, from the preset, and a finished group
 starts its next round (r2, r3: Lab 2's three repeats). Lab 1 is then rest and sync, `all train` with DR, `all test`

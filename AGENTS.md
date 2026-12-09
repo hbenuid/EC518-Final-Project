@@ -107,6 +107,9 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   - while it moves, stops the run (0xF7 to every board) when a polled board answers nothing for 0.25 s, and, with
     OptiTrack, when the arm OptiTrack sees comes within 3 cm of the table or 5 mm of itself, or a joint drifts 20° from
     its encoder (`simgap.record.guard`). Stopping halts commanded motion; it cannot hold a joint that lost power.
+    The recording window's "live guard" box turns that OptiTrack watch off for a run (the user's call, Dec 8: with
+    the wrist folded, Motive misread the forearm and the gripper and stopped two runs with the arm fine). It is unticked
+    by default (the user's call), the run's question says when it is off, and each policy trial's `meta.json` keeps `live_guard`.
   - has a `--dry-run` that prints the frames instead of sending them
   - on Ctrl+C, the recording window's STOP, or any exception, sends 0xF7 emergency stop to every mapped CAN motor and
     cuts the gripper's PWM
