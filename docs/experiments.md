@@ -136,9 +136,24 @@ target 3 times.
 
 They are `configs/pose_targets.toml` (P3, Dec 8, `simgap.record.pose_targets`): 30 training and 10 test targets,
 spread evenly over the whole safe range (k-means over the tips' poses, the candidate nearest each centre), no training
-target within 10 cm of a test one. Each test target is a run of its own, from the preset and back to it, so every
-method starts each test from the same pose; the training targets go five to a run, in a random order, so the arm
-makes varied moves for the delta models.
+target within 10 cm of a test one. 45 more training targets were appended the same day, before any run on the arm
+(the user's call; `--more 45 --seed 2 --check-with` the DR policy, runs train-7 to train-15): fresh draws under the
+same rules, at least 9 cm from every test target and 11 cm from the first 30, placed where those leave room. Every
+training run was then checked chained, as `all train` runs them, with the DR policy; two new targets failed (train-38
+needed 87 % of a motor's torque, train-57 brought the gripper 7 mm from the upper arm) and were swapped for the
+nearest spare candidates. With 75 training targets, two rounds
+of `all train` give the delta model 150 clips: ASAP's ~100 for 4 joints, scaled to 6. Each test target is a run of
+its own; the training targets go five to a run, in a random order, so the arm makes varied moves for the delta
+models. Run alone, a run starts at the preset and goes back
+to it. In a group (below, the user's call, Dec 8) the runs chain: each starts where the one before ended, so a test
+target is reached from the previous test target, not from the preset. Both policies still meet the same targets in
+the same order, but each from where it ended the target before, a few centimetres apart; this is also how the
+policies were trained (a new target every few seconds, from wherever the arm is).
+
+**test-07 is left out of both groups** (the user's call, Dec 8, `simgap.record.policy.LEFT_OUT`). The nominal policy
+(`posedash_v4b_s2`) ends it with the shoulder at −150°, near its −152° limit, and every way back from there puts the
+gripper into the table, so its check fails and nothing would move. Both policies are compared on the same 9 test
+targets. The targets file itself is unchanged: test-07 is still a test target, never used to fit anything.
 
 **Running it** (P5), robotic-arm's dashboard closed: `uv run python -m simgap.record.window`. Name the policy's
 checkpoint, pick a run of `configs/pose_targets.toml` (`test-04`, `train-2`) and the method (`dr`, `nominal`, ...),
@@ -146,8 +161,27 @@ then Check (the preview from the preset, every pose checked) and Run (connect, t
 preview again from where the arm stands, a last confirmation). The policy is asked as often as it was trained to be
 (every 0.1 s for v4b). After the run's targets, each joint goes back to the preset, one at a time, checked again from
 where the arm stopped; if that check fails, nothing moves and the arm is brought back from the dashboard. The first
-run on the arm moves one joint (`move only`: base_yaw). A run's trial is `e2_pose_<method>_<run>_r<n>`. The same from
-a terminal:
+run on the arm moves one joint (`move only`: base_yaw), with the method `first`, so it is never taken for a test. A
+run's trial is `e2_pose_<method>_<run>_r<n>`.
+
+**Groups.** The run list starts with `all train` and `all test`: every run of that split but test-07, one after
+another, each its own trial, chained: the first from the preset, each next from where the one before ended, and back
+to the preset once, at the end. Check checks the chain as it will run, each run with a way back to the preset from its
+end (a group can end after any run), and the timeline plays all of it. Every run of a group may load a motor as
+much as a run from the preset may, 4 % over the preset's (86.4 %), not only 4 % over the pose the run before left it
+in (the user's call, Dec 8: chained, train-7 started from a light pose and needed 80.0 % against an 80 % floor). Run
+asks once; the arm must stand at the preset (within 2°). Before each next run the arm holds at its last target while the encoders are checked against
+OptiTrack and the run is checked again from there (10–30 s); a refusal ends the group and brings the arm back to the
+preset, checked from where it stands. STOP stops the run and the group, the arm where it is; "stop after this run"
+ends the group between runs and brings the arm back. A group skips the runs the session already holds (finished,
+every joint moving, the same checkpoint), so Run again goes on where it stopped, from the preset, and a finished group
+starts its next round (r2, r3: Lab 2's three repeats). Lab 1 is then rest and sync, `all train` with DR, `all test`
+with DR, `all test` with nominal, `all train` with DR again (its second round), and sync.
+Checked as chains in sim (Dec 8), every run of all three passes, and the arm moves about 18 minutes for `all train`
+(DR, 15 runs), 2.3 for `all test` with DR and 2.3 with nominal, the way back included, plus the holds while each next
+run is checked (10–30 s each): about 24 minutes a round of `all train`.
+
+The same from a terminal:
 `uv run python -m simgap.record.policy run --checkpoint ... --targets configs/pose_targets.toml --run test-04 ...`
 (add `--dry-run` for the simulated boards).
 
