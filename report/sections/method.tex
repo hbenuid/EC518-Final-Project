@@ -1,20 +1,231 @@
 \section{Method}
-\subsection{Platform}
-\todo{The arm (Fig.~\ref{fig:arm}), drives and reductions, encoders before the
-reductions, CAN, OptiTrack markers. Source: docs/hardware.md, docs/mocap.md.}
+\label{sec:method}
 
-\begin{figure}[htbp]
-\centerline{\includegraphics[width=0.6\columnwidth,trim={101bp 110bp 17bp 91bp},clip]{arm-render.png}}
-\caption{CAD render of the six-joint arm used in the experiments.}
-\label{fig:arm}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize, node distance=3.2mm and 3.5mm,
+    box/.style={draw=black!55, rounded corners=1.5pt, align=center, inner sep=2.5pt, minimum height=8.5mm,
+                text width=22mm},
+    sim/.style={box, fill=black!5}, real/.style={box, fill=blue!7, draw=blue!50!black},
+    arr/.style={-{Latex[length=1.6mm]}, black!70}]
+  \node[sim] (train) {train in sim\\(nominal, DR)};
+  \node[real, right=of train] (lab1) {Lab 1: DR policy on 75 training targets};
+  \node[sim, right=of lab1] (fit) {fit $\Delta$ on the runs (PPO, replay)};
+  \node[sim, below=of fit] (ft) {fine-tune in sim\,+\,$\Delta$, observe $q-\Delta$};
+  \node[real, left=of ft] (lab2) {Labs 1--2: every policy on the test targets};
+  \node[box, left=of lab2] (score) {score by OptiTrack, compare};
+  \draw[arr] (train) -- (lab1);
+  \draw[arr] (lab1) -- (fit);
+  \draw[arr] (fit) -- (ft);
+  \draw[arr] (ft) -- (lab2);
+  \draw[arr] (lab2) -- (score);
+  \draw[arr] (train.south) -- ++(0,-1.6mm) -| ([xshift=-6mm]lab2.north);
+\end{tikzpicture}
+\caption{The pipeline. Shaded boxes run in simulation, blue ones on the real arm with OptiTrack recording. The
+baselines go straight from training to the test (left arrow); the delta model $\Delta$ is fitted on the DR policy's
+training runs and used only in simulation, to fine-tune policies that then run on the arm without it.}
+\label{fig:pipeline}
 \end{figure}
 
-\subsection{Simulation and Policy Training}
-\todo{The arm scene from the URDF, actuator model, tasks, PPO in MuJoCo
-Playground~\cite{zakka2025playground} 1.0.1 (state the version). Source: docs/sim.md.}
+Fig.~\ref{fig:pipeline} shows the pipeline. Policies are trained in a simulation of the arm built from its CAD
+(Section~\ref{sec:sim}), with and without domain randomization (Section~\ref{sec:dr}). The randomized policy then runs
+on the real arm while OptiTrack records it, a delta action model is fitted on those runs
+(Section~\ref{sec:delta}), and policies are fine-tuned in the simulator corrected by it
+(Section~\ref{sec:finetune}). Every policy runs on the arm through the same live loop (Section~\ref{sec:loop}).
 
-\subsection{Closing the Gap}
-\todo{Domain randomization~\cite{peng2018dr}, delta action
-model~\cite{he2025asap} on encoder and OptiTrack data, actuator reality
-shaping~\cite{yamamori2026shaping} adapted to position commands. Source:
-docs/methods.md.}
+\subsection{Simulation}
+\label{sec:sim}
+The simulated arm is built in code from the URDF that the arm's CAD repository generates, so a change to the arm
+reaches the simulator through one pinned commit. It runs in MuJoCo~\cite{todorov2012mujoco} 4.0.1 and MuJoCo Warp
+under MuJoCo Playground~\cite{zakka2025playground} 1.0.1, whose PyTorch rewrite trains with RSL-RL's
+PPO~\cite{schulman2017ppo,rudin2022walk}. Physics steps every 2~ms. Collisions are off (contact between neighboring
+link meshes made the arm drift); the pre-run check keeps parts apart instead.
+
+Each joint is a position servo after the reference model of actuator reality shaping~\cite{yamamori2026shaping},
+\begin{equation}
+I\ddot\theta = K_p (r - \theta) + D (\dot r - \dot\theta) + \tau_\mathrm{load}, \qquad r = \mathrm{Ramp}(\bar\theta),
+\label{eq:servo}
+\end{equation}
+where $\bar\theta$ is the commanded target and $r$ the target after the driver's trapezoidal ramp, which the simulator
+applies with the same speed and acceleration the real driver gets. Modeling the ramp matters: without it, each new
+target was a step that saturated the torque cap and overshot by up to twice the move. That model's gain, $K_p = 30$~N\,m/rad,
+would let the shoulder droop about 10$^\circ$ under gravity, while a closed-loop stepper holds its position; we chose
+$K_p$ per joint for at most 0.5$^\circ$ of droop (300, 700 and 300~N\,m/rad for the first three joints, 30, 30 and
+2 for the wrist) and $D$ for critical damping. Damping acts on the error's rate, $\dot r - \dot\theta$, so that a joint
+does not trail its ramp. Each joint's torque cap is set from its motor's rating and reduction (6.8~N\,m at the
+shoulder), not taken from the URDF's placeholder.
+
+\subsection{The Pose Reach and Its Policies}
+\label{sec:task}
+The policy moves the gripper's tip to a target position and orientation and holds it there. Targets come from a bank
+of 2048 poses that pass the same checks as a real run: inside the dashboard's joint limits, every part 5~cm above the
+table and 1~cm from the others, and every motor with 20\,\% of its torque to spare. A target holds for 10--14~s, enough
+for the slowest move at the dashboard's speeds; episodes last 30~s, and half of them start at the arm's parking pose.
+
+The observation (36 numbers) holds the six joint angles and speeds, the vector from tip to target, the target's position
+and orientation, the rotation still to go, and the last action; orientations are given as two columns of the rotation
+matrix, which is continuous. With $d$ the tip's distance from the target and $\phi$ the angle of the rotation between
+them, the reward per step is
+\begin{multline}
+R = \sum_{k=1}^{3} \Big(e^{-d^2/\sigma_k^2} + e^{-\phi^2/\varsigma_k^2}\Big) - 5d - 0.5\phi
+  - 0.5\,\|a_t - a_{t-1}\|^2 \\
+  - 2\,\|\dot\theta\|^2 e^{-d^2/\sigma_2^2 - \phi^2/\varsigma_2^2} - 5\,c_\mathrm{load} - 50\,c_\mathrm{table},
+\label{eq:reward}
+\end{multline}
+with $\sigma = (10, 3, 1)$~cm and $\varsigma = (57, 17, 5.7)^\circ$, so position and orientation are scored on one
+scale (1~rad counts as 10~cm). The kernels pay for getting close, the linear terms keep a gradient far away, and
+$c_\mathrm{load}$ and $c_\mathrm{table}$ penalize gravity load past 80\,\% of a motor's capacity and the tip below
+5~cm. The fourth term, explained next, makes the arm hold still near the target.
+
+Our first policies chattered in place, their joints still moving at 14$^\circ$/s once settled, which on the real arm
+means stop-and-go wear on motors and printed joints. A calm arm mattered more to us than the last centimeter, so the
+task was changed in four steps. First, the action $a \in [-1, 1]^6$ is each
+joint's \emph{speed}, as a share of its dashboard speed $v$, integrated into the target,
+\begin{equation}
+\bar\theta_{t+1} = \mathrm{clip}\big(\bar\theta_t + v \odot z(a_t)\,\delta t\big),
+\label{eq:speed}
+\end{equation}
+clipped to the joint limits, so that holding still is an action of zero. Second, the dead zone $z$, which sets every
+component under 0.2 in magnitude to zero, turns small corrections, which the driver's gentle
+ramp would deliver late and past the mark, into a hold. Third, the policy decides every 0.1~s, so the ramp settles
+between decisions. Fourth, joint speed is penalized near the target, the fourth term of~\eqref{eq:reward}. The policy that ran on the arm settles
+in simulation a median 30~mm and 4.1$^\circ$ from its targets with 3.1$^\circ$/s of residual joint motion, against
+9--11$^\circ$/s for the first speed-penalized attempt.
+
+Each policy is an MLP of 256, 256 and 128 ELU units, trained with PPO~\cite{schulman2017ppo}, which maximizes the
+clipped surrogate
+$\mathbb{E}_t\big[\min\big(\rho_t A_t, \mathrm{clip}(\rho_t, 1 - \epsilon, 1 + \epsilon) A_t\big)\big]$,
+where $\rho_t$ is the probability ratio of the new and old policy for the action taken and $A_t$ its advantage
+(generalized advantage estimation, $\gamma = 0.99$, $\lambda = 0.95$, $\epsilon = 0.2$). It ran in 4096 parallel worlds
+for 800 iterations of 24 steps (78.6M policy steps) on a single GPU of Boston University's Shared Computing Cluster. We trained three seeds of
+each and, before any real run, picked the best of each in simulation: nominal seed 2 (M0) and randomized seed 0 (M1).
+
+\subsection{Domain Randomization}
+\label{sec:dr}
+The randomized policy (M1) trains in worlds redrawn every episode (Table~\ref{tab:dr}), centered on the CAD's masses and
+the nominal actuator. Backlash has no model in MuJoCo; a dead band on the target the ramp follows stands in for it.
+Friction and damping are scaled down for the wrist joints by their torque caps.
+
+\begin{table}[t]
+\caption{Domain Randomization, Redrawn Every Episode}
+\label{tab:dr}
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+parameter & range \\
+\midrule
+link masses & $\times[0.8, 1.2]$ \\
+link centers of mass & $\pm 5$~mm \\
+servo $K_p$ and $D$ & $\times[0.7, 1.3]$ \\
+joint armature & $\times[0.5, 2.0]$ \\
+joint damping & $[0, 0.5]$~N\,m\,s/rad \\
+joint friction loss & $[0, 0.3]$~N\,m \\
+command delay & 0--40~ms \\
+backlash (target dead band) & 0--0.5$^\circ$ \\
+angle observation noise & $\sigma = 0.05^\circ$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Delta Action Model}
+\label{sec:delta}
+Following ASAP~\cite{he2025asap}, the delta action model $\pi_\Delta$ is a policy that adds a correction to the command
+so that the simulator, replaying what the real arm was told, reproduces what the real arm did:
+\begin{equation}
+r_t \leftarrow r_t + \Delta_t, \qquad \Delta_t = \pi_\Delta(\theta_t, \dot\theta_t, r_t).
+\label{eq:delta}
+\end{equation}
+ASAP adds $\Delta$ to the PD target; ours is the ramp's output $r$ in~\eqref{eq:servo}, so $\Delta$ is added there,
+after the ramp, rather than to the policy's speed action, which the dead band and the ramp would filter.
+
+\emph{Data.} The randomized policy ran on the arm through 75 training targets, five to a run, twice: 30 runs, 150
+target clips and 35~minutes of motion, about ASAP's 100 clips for four joints scaled to five. For each run we replay
+the commands the drivers accepted through the simulated ramp, and take the real state $(\theta, \dot\theta)$ from
+OptiTrack's joint angles every 10~ms, smoothed and differentiated by a local quadratic fit over 90~ms. Moments where
+Motive misread a body (a joint more than 10$^\circ$ from its usual offset from the encoder in that run, or a pair of
+bodies more than 5$^\circ$ off their axes) are left out.
+
+\emph{Training.} Each episode starts from a recorded real state at a random moment and replays the recorded commands
+plus $\Delta$ for 1~s, ASAP's best horizon. $\Delta$ is held over each 20~ms step and scaled to at most $\pm 11.5^\circ$.
+The reward pays for staying on the recorded motion,
+\begin{multline}
+R_\Delta = \sum_{\sigma \in \{8^\circ, 3^\circ, 1^\circ\}} \kappa_\sigma\big(\theta - \theta^\mathrm{real}\big)
+  + 0.5\,\kappa_{10^\circ/\mathrm{s}}\big(\dot\theta - \dot\theta^\mathrm{real}\big) \\
+  - 0.1\big(e^{\|a\|} - 1\big) - 0.1\,\|a_t - a_{t-1}\|^2,
+\label{eq:delta-reward}
+\end{multline}
+where $\kappa_\sigma(e) = \frac{1}{|V|}\sum_{j \in V} e^{-e_j^2/\sigma^2}$ averages over the joints $V$ OptiTrack saw at
+that moment and $a$ is $\pi_\Delta$'s action before scaling. The third term is ASAP's penalty on the size of $\Delta$;
+the fourth, ours, keeps $\Delta$ from jittering, which would shake the task policy trained with it. The actor and critic
+are ASAP's MLPs of 512, 256 and 128 ELU units; PPO trains them in 4096 worlds for 1000 iterations, five minutes on one
+GPU. Three seeds
+ended within 0.05$^\circ$ of each other; we kept seed 2.
+
+$\Delta$ corrects five joints, not six. During Lab 1, wrist roll's belt drive slipped: OptiTrack saw the gripper turn
+63--96\,\% of the motor's motion in the first five runs and not at all after them. Wrist roll is left out of $\Delta$
+and follows its commands in simulation. It cannot move the tip, which lies on its axis.
+
+\subsection{Fine-Tuning with the Delta Model}
+\label{sec:finetune}
+The frozen $\Delta$ sits in the simulator between the ramp and the servo, recomputed every 20~ms, and PPO resumes
+training the task policy there for 400 iterations with its original reward. The policy is then deployed without $\Delta$.
+
+One change to ASAP was needed. ASAP's robot reads its true joint angles; ours reads encoders that, as Section~\ref{sec:res-gap}
+shows, agree with the commanded, uncorrected angle and miss the offset $\Delta$ models. A policy fine-tuned while
+observing the corrected simulator's angles would expect to see the offset and stop where its encoders say the target
+is, keeping the gap. So during fine-tuning the policy observes
+\begin{equation}
+\tilde\theta_t = \theta_t - \Delta_t,
+\label{eq:observe}
+\end{equation}
+and the tip error computed from $\tilde\theta_t$ by forward kinematics: what its encoders would report on the real
+arm, since the motor follows its command $r_t$ while the joint lands at about $r_t + \Delta_t$. The reward
+\eqref{eq:reward} is computed where the corrected simulator actually puts the tip. Table~\ref{tab:asap} lists this and
+the other ways our version departs from ASAP.
+
+\begin{table}[t]
+\caption{ASAP's Delta Action Model and Ours}
+\label{tab:asap}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{tabular}{@{}L{0.25\columnwidth}L{0.33\columnwidth}L{0.38\columnwidth}@{}}
+\toprule
+ & ASAP~\cite{he2025asap} & ours \\
+\midrule
+robot & G1 humanoid, 23 DoF & printed arm, 6 joints \\
+real state & encoders, mocap base & OptiTrack joint angles \\
+joints & 4 (ankles) & 5 (wrist roll slipped) \\
+data & 100 motion clips & 150 target clips, 35~min \\
+$\Delta$ added to & the PD target & servo target, after the ramp \\
+tuned policy sees & the simulated state & encoder model $\theta - \Delta$ \eqref{eq:observe} \\
+policies tuned & DR & DR (M3) and nominal \\
+size penalty & paper, code differ & the code's, plus a rate term \\
+$\Delta$'s scale & differs, fitting vs.\ use & one, $\pm 11.5^\circ$, in both \\
+code & IsaacGym & ours, MuJoCo Playground \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+ASAP's released code is built on its humanoid infrastructure in IsaacGym; its MuJoCo backend is referenced but missing,
+and the script that turns real logs into its motion files was not released. We therefore reimplemented the method's
+core: the clip data from our recordings, the delta-action environment and the fine-tuning environment, in MuJoCo
+Playground with RSL-RL's PPO. Two inconsistencies we found in ASAP's code are avoided: its penalty on $\Delta$'s size
+differs from the paper's, whose sign as printed would pay for larger corrections, and $\Delta$ is scaled when it is
+fitted but not when it is applied.
+
+ASAP fine-tunes its domain-randomized policy, and so do we: DR\,+\,$\Delta$ (M3) resumes from M1 in randomized
+worlds. To see what $\Delta$ does on its own, we also fine-tuned the nominal policy M0 in the nominal simulator with
+$\Delta$ (nominal\,+\,$\Delta$). Each was trained with three seeds, which settled within 8~mm of each other in the
+simulator with $\Delta$; seed 0 of each went to the arm.
+
+\subsection{Running a Policy on the Arm}
+\label{sec:loop}
+On the arm the policy runs in a live loop at the simulator's rates. Every 20~ms the loop reads the six encoders and
+builds the observation from them exactly as in simulation; every 0.1~s it asks the policy for each joint's speed; it
+moves each joint's target as the simulator does and sends it to the driver as an absolute move at the dashboard's speed
+and ramp. Before anything moves, the same policy runs in simulation from where the arm stands, through the same targets
+and back to the parking pose, and every pose of that preview is checked (Section~\ref{sec:platform}). The preview is
+shown beside the arm OptiTrack sees (Fig.~\ref{fig:arm}c).

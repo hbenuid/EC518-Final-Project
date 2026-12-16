@@ -1,29 +1,39 @@
 \section{Related Work}
-The standard way to cross the gap is domain randomization, which trains over
-randomized dynamics so that the real robot looks like one more
-sample~\cite{peng2018dr}. MuJoCo Playground~\cite{zakka2025playground}, which
-this project's simulation builds on, trains policies in minutes on one GPU and
-reports zero-shot transfer to quadrupeds, humanoids, hands and a Franka arm.
-The two methods this project replicates go further.
 
-ASAP~\cite{he2025asap} runs a pretrained policy on
-the real robot and records the rollouts. It then learns a delta action model
-that makes the simulator reproduce them and fine-tunes the policy in the
-corrected simulator. Between simulators, it reports lower tracking error than
-system identification and delta dynamics learning. On a real Unitree G1
-humanoid, a delta action model for the ankles alone, trained on 100 motion
-clips, lowered the tracking error of the domain-randomized policy it
-fine-tuned. ASAP needs motion capture to record the robot's base state, which
-its authors list as a limitation.
+\emph{Domain randomization.} Peng et al.~\cite{peng2018dr} trained a pushing policy for a Fetch arm over randomized
+masses, damping, friction, controller gains, action delays and observation noise, and transferred it zero-shot; Tobin
+et al.~\cite{tobin2017dr} randomized appearance instead, to transfer an object detector trained only on rendered images.
+MuJoCo Playground~\cite{zakka2025playground}, on which our simulation builds, trains policies in minutes on one GPU and
+reports zero-shot transfer with randomization to quadrupeds, humanoids, hands and a Franka arm. Randomization widens
+the set of systems a policy can handle, but it does not tell the policy which system it is on. We use it as our
+baseline and find that a consistent bias the policy cannot observe is exactly the case it does not cover.
 
-Actuator Reality
-Shaping~\cite{yamamori2026shaping} argues that friction, stiction and backlash
-dominate high-gear-ratio joints and are hard to capture with simple models.
-Instead of correcting the simulator, it controls each real joint so that it
-responds like the simulator's reference model. On a servo with a 99:1
-cycloidal reducer, the same drive type as this arm's shoulder, it tracks the
-simulated reference more closely than the servo's factory controller and a
-tuned PD controller. On a seven-joint arm built from these servos, its policy
-transfers zero-shot and traces a figure-eight with the end effector more
-closely than with those controllers or with an ASAP baseline, which did little
-better than the factory controller.
+\emph{Learned actuator models.} Hwangbo et al.~\cite{hwangbo2019actuator} trained a neural network to map the position
+errors and velocities of a legged robot's series-elastic actuators to their output torque, measured on the robot, and
+simulated the robot with it, which made zero-shot transfer of agile skills possible. Such a model needs the actuator's
+true output. On our arm the drivers' encoders sit before the reductions, so only motion capture provides it, and the
+part of the gap we find is not in the actuator but past it.
+
+\emph{Learning a correction from real rollouts.} ASAP~\cite{he2025asap} runs a pretrained policy on the real robot and
+records the rollouts. It then learns a delta action model, a policy that adds a correction to the commands so that the
+simulator reproduces the recorded motion, and fine-tunes the task policy in the corrected simulator. Between simulators,
+it reports lower tracking error than system identification and than learning a correction to the simulator's state.
+On a real Unitree G1 humanoid, a delta action model for the ankles alone, trained on 100 motion clips, lowered the
+tracking error of the domain-randomized policy it fine-tuned. ASAP needs motion capture to record the humanoid's
+floating base, which its authors list as a limitation. This is the method we replicate. Our arm has a fixed base, so
+motion capture serves instead as ground truth for the joints, and our robot, unlike the G1, cannot read its true joint
+angles, which changes how the policy must be fine-tuned (Section~\ref{sec:finetune}).
+
+\emph{Making the real robot match the model.} Actuator reality shaping~\cite{yamamori2026shaping} argues that
+friction, stiction and backlash dominate high-gear-ratio joints and are hard to capture with simple models. Instead of
+correcting the simulator, it controls each real joint with a two-degree-of-freedom controller and a disturbance observer
+so that it responds like the simulator's reference model. On a servo with a 99:1 cycloidal reducer, the same drive type
+as our arm's shoulder, it tracks the simulated reference more closely than the servo's factory controller and a tuned
+PD controller, and on a seven-joint arm built from these servos its policy traces a figure-eight more closely than with
+those controllers or with an ASAP baseline. Its controller commands motor current, which our stepper drivers do not
+accept, and it would act on the motor side, where our measurements put little of the gap. We borrow its reference
+model as our simulated joint (Section~\ref{sec:sim}).
+
+\emph{Our position.} The methods above were shown on research hardware: torque-controlled humanoids and quadrupeds,
+and servos with high-resolution joint sensing. We study the opposite end, a printed arm whose cheap drives hide their
+error from the robot's own sensors, and ask both where the gap sits and whether a learned correction can close it there.

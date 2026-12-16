@@ -1,0 +1,13 @@
+% Written by `uv run python -m simgap.analysis.report`: do not edit by hand.
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{$e_\mathrm{motor}$} & \multicolumn{4}{c}{$e_\mathrm{drive}$} & $e_\mathrm{total}$ \\ \cmidrule(lr){2-3}\cmidrule(lr){4-7}\cmidrule(l){8-8}
+joint & mean & RMS & mean & RMS & RMS$^\ast$ & 5--95\,\% & RMS \\
+\midrule
+base yaw & +0.0 & 0.6 & +0.3 & 0.9 & 0.8 & $[-0.9, 1.6]$ & 1.1 \\
+shoulder & +0.1 & 1.5 & +5.6 & 5.8 & 1.2 & $[3.7, 7.5]$ & 6.0 \\
+elbow & +0.0 & 2.1 & +5.4 & 5.9 & 2.3 & $[0.1, 7.9]$ & 6.2 \\
+forearm roll & +0.0 & 1.4 & +0.4 & 2.1 & 1.9 & $[-2.4, 4.4]$ & 2.4 \\
+wrist pitch & +0.0 & 1.1 & +0.4 & 1.2 & 1.1 & $[-1.4, 2.0]$ & 1.6 \\
+\bottomrule
+\end{tabular}

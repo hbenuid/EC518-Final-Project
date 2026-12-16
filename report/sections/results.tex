@@ -1,4 +1,153 @@
 \section{Results}
-\todo{Q1/H1: the gap decomposition per joint and drive type. Q3/H2: the
-methods compared. Q4/H3: encoder versus OptiTrack delta action models.
-Figures come from src/simgap/analysis, not by hand.}
+\label{sec:results}
+
+\subsection{The Gap Sits Past the Encoders}
+\label{sec:res-gap}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{gap_split.pdf}
+\caption{The gap on Lab 1's 30 training runs, per joint. (a)~Its split~\eqref{eq:split}: the encoders stay close to
+the simulator ($e_\mathrm{motor}$), while OptiTrack sees the shoulder and elbow about 6$^\circ$ from both
+($e_\mathrm{drive}$, $e_\mathrm{total}$). (b)~The runs replayed open loop in the simulator from OptiTrack's first
+state, as the drivers were told and with the delta model $\Delta$ in the loop: RMS from OptiTrack's angles. These are
+the runs $\Delta$ was fitted on.}
+\label{fig:gap}
+\end{figure}
+
+\begin{table}[t]
+\caption{The Gap Split on Lab 1's Training Runs (deg)}
+\label{tab:gap}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{generated/gap_split}
+\\[3pt]
+\parbox{0.95\columnwidth}{\footnotesize $^\ast$About each run's own mean, which removes the offset.
+5--95\,\%: the range of $e_\mathrm{drive}$ over the runs' moments.}
+\end{table}
+
+Fig.~\ref{fig:gap}a and Table~\ref{tab:gap} split the gap on the 35~minutes of Lab 1's training runs. The encoders
+follow the simulator closely: on every joint $e_\mathrm{motor}$ averages 0.1$^\circ$ or less, with an RMS of
+0.6--2.1$^\circ$, so the drivers track their commanded ramps as the simulated servo does. OptiTrack disagrees with
+both. At the shoulder and the elbow, the real joint sits a mean 5.6$^\circ$ and 5.4$^\circ$ from where the encoder
+says, and $e_\mathrm{drive}$ is four and three times $e_\mathrm{motor}$ in RMS. At base yaw, forearm roll and wrist
+pitch, both are small and $e_\mathrm{drive}$ is larger by less than a degree. H1 holds on all five joints: most of
+the gap comes from past the encoders, and nearly all of it from the shoulder and elbow.
+
+Most of that is an offset that changes little within a run. About each run's own mean, the shoulder's
+$e_\mathrm{drive}$ falls to 1.2$^\circ$ RMS, below its $e_\mathrm{motor}$, and the elbow's to 2.3$^\circ$, about equal
+to it. But it is not a single constant. The shoulder's ranges from 3.7$^\circ$ to 7.5$^\circ$ over the runs and grows
+with the shoulder's angle (correlation 0.77); the elbow's ranges from 0.1$^\circ$ to 7.9$^\circ$. A homing switch that
+trips a few degrees early would give a constant; this depends on the pose, as sag under the arm's weight through the
+drives and printed links would. At the end effector, 6$^\circ$ at the shoulder alone moves the tip several
+centimeters.
+
+\subsection{The Delta Model Reproduces the Real Arm}
+\label{sec:res-delta}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{delta_trace.pdf}
+\caption{One training run (five targets, 70~s), replayed in the simulator: each joint's angle minus OptiTrack's. The
+encoders and the original simulator sit about 5$^\circ$ below the real joint; with $\Delta$, the simulator follows it.}
+\label{fig:trace}
+\end{figure}
+
+Replayed in the simulator with $\Delta$ in the loop, the training runs follow OptiTrack's joint angles within a mean
+1.54$^\circ$ RMS over the five joints, against 3.46$^\circ$ for the original simulator (Fig.~\ref{fig:gap}b): the
+shoulder from 6.0$^\circ$ to 1.4$^\circ$, the elbow from 6.2$^\circ$ to 2.1$^\circ$. The joints whose gap was small
+gain little. Fig.~\ref{fig:trace} shows one run. $\Delta$ removes the offset through most of it, but on the elbow's
+move between 12 and 22~s it leaves 3--6$^\circ$. These replays are the runs $\Delta$ was fitted on; the held-out test
+of $\Delta$ is whether it predicts how policies do on the test targets (Section~\ref{sec:res-predict}).
+
+\subsection{Policies in Simulation}
+\label{sec:res-sim}
+
+\begin{table}[t]
+\caption{Each Policy in the Simulator, Settled on its Targets}
+\label{tab:sim}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{generated/e2_sim}
+\\[3pt]
+\parbox{0.95\columnwidth}{\footnotesize Medians over 256 holds in 128 worlds: the tip's distance and angle from the
+target, and the joints' mean speed over the last 2~s (residual motion).}
+\end{table}
+
+Table~\ref{tab:sim} runs each policy in the plain simulator and in the simulator with $\Delta$. In the plain simulator,
+M0 and M1 settle 30--31~mm and 4.6--4.7$^\circ$ from their targets. With $\Delta$ in the loop they settle twice as far,
+57--69~mm, and 12$^\circ$ off in orientation: the simulator's guess at what the real gap costs. Fine-tuning with
+$\Delta$ brings this back to 37--43~mm and about 5$^\circ$, but doubles the residual joint motion. The fine-tuned
+policies look poor in the plain simulator (73--76~mm): they now aim where $\Delta$ says the joints will actually go.
+
+\subsection{On the Real Arm}
+\label{sec:res-arm}
+
+\begin{table}[t]
+\caption{Settled Distance on the Real Arm (mm), per Round}
+\label{tab:arm}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{generated/e2_arm}
+\\[3pt]
+\parbox{0.95\columnwidth}{\footnotesize Medians over a round's test runs. Encoders: where the policy believed the tip
+was; OptiTrack: where it was; spread: the tip's RMS motion while holding. In parentheses, the runs OptiTrack scored.
+Lab 2a's DR round was cut by a power failure after three runs.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{e2_settled.pdf}
+\caption{Settled distance from the target, predicted and measured. Upper line of each method: the plain simulator's
+prediction and the arm by its own encoders. Lower line: the simulator with $\Delta$ and the arm by OptiTrack. The
+plain simulator predicts what the encoders report; the simulator with $\Delta$ predicts where the tip really goes.}
+\label{fig:settled}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{e2_targets.pdf}
+\caption{Settled distance by OptiTrack on each test target, each method's rounds averaged. test-07 was run by no
+method and test-04 not by nominal\,+\,$\Delta$; OptiTrack lost the tip in most runs of test-06.}
+\label{fig:targets}
+\end{figure}
+
+\begin{table}[t]
+\caption{Methods Compared Target by Target, by OptiTrack}
+\label{tab:compare}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\input{generated/e2_compare}
+\\[3pt]
+\parbox{0.95\columnwidth}{\footnotesize Two-sided exact Wilcoxon signed-rank test on the targets both methods have
+scores for, each target's rounds averaged.}
+\end{table}
+
+Table~\ref{tab:arm} and Fig.~\ref{fig:settled} give each method's settled distance on the arm. By their encoders, M0
+and M1 settle 25--41~mm from their targets, close to the plain simulator's 30--31~mm. By OptiTrack they settle
+59--67~mm away, in every round: the 2--4~cm in between is the gap the encoders cannot see, and a policy observing them
+cannot correct it. Domain randomization did not help. M1 settled no closer than M0 (63--66~mm), and target by target
+it was closer on 3 of 8 ($p = 0.64$, Table~\ref{tab:compare}).
+
+Fine-tuning with $\Delta$ moved the real tip closer. Nominal\,+\,$\Delta$ settled 36--40~mm from its targets by
+OptiTrack, while its encoders said 66--71~mm: it deliberately stops where the encoders say it is off, because that is
+where the real joints put the tip on the target. Target by target it beat M0 on 6 of 7 targets, 42 against 60~mm
+($p = 0.047$), and M1 on 7 of 7, 42 against 63~mm ($p = 0.016$, the smallest $p$ seven targets allow). It also held the
+stillest, its tip moving 3--6~mm RMS while holding.
+
+M3, ASAP's recipe of fine-tuning the randomized policy, settled 48--59~mm away and was closer than M1 on 6 of 8 targets,
+51 against 68~mm, but not significantly ($p = 0.20$). It moved the most while holding, 14--18~mm RMS. Nominal\,+\,$\Delta$ was closer than M3 on
+4 of 7 targets ($p = 0.22$).
+
+\subsection{The Simulator with $\Delta$ Predicts the Arm}
+\label{sec:res-predict}
+Before any of these policies ran on the arm, the simulator with $\Delta$ predicted their settled distances
+(Fig.~\ref{fig:settled}, Table~\ref{tab:sim}): M0 57~mm (measured 59--67), M1 69~mm (63--66), nominal\,+\,$\Delta$
+37~mm (36--40). It was optimistic for M3, 43~mm against 48--59. The plain simulator, by contrast, predicts what the
+encoders report: 30--31~mm for M0 and M1 (measured by the encoders 25--41) and 73--76~mm for the fine-tuned policies
+(66--73). Since the test targets were never used to fit $\Delta$, this is its out-of-sample check: fitted on one
+policy's training runs, it carries over to other policies on other targets.
