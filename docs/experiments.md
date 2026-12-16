@@ -104,6 +104,23 @@ or more, hence its ±70°.
 Outputs: the `e_total` / `e_motor` / `e_drive` table per joint and trajectory, and plots of `q_sim`, `q_enc` and
 `q_mocap` overlaid. `q_sim` comes from the recording alone (`simgap.record.replay`, `docs/data.md`).
 
+**Gap split on Lab 1's training runs** (Dec 16, `uv run python -m simgap.analysis.report --only gap`, the report's
+Table III). E1 itself was not run after Dec 8 (D11), so the split is taken on the delta model's clips: the DR policy's
+30 training runs of `data/2026-12-08_e2`, 35 min, five joints (wrist_roll left out, its drive slipped). `q_sim` is the
+clips' replay of the commands. Per joint, mean and RMS in URDF degrees:
+
+| joint | e_motor mean / RMS | e_drive mean / RMS | e_drive about each run's mean | e_drive 5-95 % | e_total RMS |
+|---|---|---|---|---|---|
+| base_yaw | +0.0 / 0.6 | +0.3 / 0.9 | 0.8 | -0.9 .. 1.6 | 1.1 |
+| shoulder_pitch | +0.1 / 1.5 | +5.6 / 5.8 | 1.2 | 3.7 .. 7.5 | 6.0 |
+| elbow_pitch | 0.0 / 2.1 | +5.4 / 5.9 | 2.3 | 0.1 .. 7.9 | 6.2 |
+| forearm_roll | 0.0 / 1.4 | +0.4 / 2.1 | 1.9 | -2.4 .. 4.4 | 2.4 |
+| wrist_pitch | 0.0 / 1.1 | +0.4 / 1.2 | 1.1 | -1.4 .. 2.0 | 1.6 |
+
+H1 (offset included) holds on all five joints, by a wide margin only at the shoulder and elbow. Their e_drive is mostly
+an offset that changes little within a run, but it depends on the pose: the shoulder's correlates 0.77 with its own
+angle. The encoders' mean is under 0.1° on every joint, so they hold none of the offset: H3's premise.
+
 ## E2: closing the gap (Q3, Q4, H2, H3)
 
 The comparison runs on one task, the **6-joint pose reach** (`ArmReachPose`: the tip to a target position and
