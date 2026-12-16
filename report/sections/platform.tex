@@ -1,0 +1,40 @@
+\section{Platform}
+\label{sec:platform}
+
+\subsection{The Arm}
+The arm (Fig.~\ref{fig:arm}) has six revolute joints and a parallel gripper. Its links are printed in PETG; the whole
+arm weighs 6.7~kg according to its CAD model, of which 5.3~kg turns with the base. Each joint is driven by a NEMA~17
+stepper motor with an MKS SERVO42D closed-loop driver through a reduction: GT2 belts at base yaw (6:1), forearm roll
+and wrist pitch (4.5:1) and wrist roll (2:1), a 21:1 cycloidal drive at the shoulder, and a 5:1 planetary gearbox and a
+belt (22.5:1 in all) at the elbow. The gripper's
+hobby servo held the jaws still in every experiment here. A Hall switch on each joint lets the arm home itself; homing
+sets each joint's zero.
+
+Each driver closes its own position loop on a 14-bit magnetic encoder (16384 counts per turn) on its motor shaft, so the
+encoders measure the motors, not the joints: backlash, belt stretch and the compliance of printed parts past each
+reduction are invisible to them. The host talks to the six drivers over a 500~kbit/s CAN bus through a USB adapter, reads all
+six encoders every 20~ms, and commands absolute moves. For each target the driver runs a trapezoidal profile
+at a speed and acceleration sent with it. All motion in this project uses the speeds and the gentlest board ramp saved
+in the arm's dashboard: 15\,$^\circ$/s for the first three joints and 30\,$^\circ$/s for the wrist, and
+accelerations of 21--105\,$^\circ$/s$^2$ (235\,$^\circ$/s$^2$ for wrist roll, whose driver cannot ramp slower). This keeps the printed parts and the motors gentle, and it makes every move slow: reaching a new pose
+takes a median 6.6~s.
+
+\subsection{Motion Capture}
+Nineteen retro-reflective balls, glued directly onto the links, form four rigid bodies in OptiTrack Motive: the base
+(5 balls), the upper arm (6), the forearm (4) and the gripper (4), each with a spare ball and a pattern no relabeling
+fits within 10~mm. Motive tracks them at 120~Hz, and the lab's server relays their poses to the logging computer. Where each
+body sits on its link is found by matching its balls to their spots in the arm's CAD (1.9--4.4~mm RMS). A joint's
+angle is the relative rotation of the bodies on either side of it, resolved about that joint's axis: base yaw and the
+shoulder between the base and the upper arm, the elbow and forearm roll between the upper arm and the forearm, and the
+two wrist joints between the forearm and the gripper. The gripper's tip is the point the reach scores, on the wrist
+roll axis 118~mm past the wrist, so the gripper's roll does not move it.
+
+\subsection{Data and Safety}
+Every run logs the commands sent, the encoder readings and the OptiTrack poses on one clock, with the arm's settings,
+so that it can be replayed in simulation from its files alone. OptiTrack's poses are dated by Motive's frame clock; a
+sharp step of the base at the start and end of each session puts them 12--13~ms behind the encoders.
+
+Safety shaped the experiments. The arm's joint limits do not keep it off the table or off itself, so before anything
+moves, the whole run is played in simulation and every pose is checked: every part at least 5~cm above the table and
+1~cm from every other part, and every motor with 20\,\% of its torque to spare. A run that fails moves nothing. A silent
+driver, the STOP button or any error stops every motor.

@@ -1,0 +1,21 @@
+% Written by `uv run python -m simgap.analysis.report`: do not edit by hand.
+\begin{tabular}{@{}lllrrrl@{}}
+\toprule
+session & policy & split & runs & targets & min & used to \\
+\midrule
+Lab 1 & DR (M1) & train & 30 & 150 & 35.0 & fit $\Delta$ \\
+ & Nominal (M0) & test & 9 & 9 & 2.1 & evaluate \\
+ & DR (M1) & test & 9 & 9 & 2.1 & evaluate \\
+\addlinespace[2pt]
+Lab 2a & Nominal (M0) & test & 9 & 9 & 2.1 & evaluate \\
+ & DR (M1) & test & 3 & 3 & 0.7 & evaluate \\
+ & DR\,+\,$\Delta$ (M3) & test & 9 & 9 & 2.1 & evaluate \\
+\addlinespace[2pt]
+Lab 2b & Nominal (M0) & test & 9 & 9 & 2.1 & evaluate \\
+ & DR (M1) & test & 9 & 9 & 2.1 & evaluate \\
+ & DR\,+\,$\Delta$ (M3) & test & 9 & 9 & 2.1 & evaluate \\
+ & Nominal\,+\,$\Delta$ & test & 16 & 16 & 3.7 & evaluate \\
+\midrule
+all & & & 112 & 232 & 54 & \\
+\bottomrule
+\end{tabular}

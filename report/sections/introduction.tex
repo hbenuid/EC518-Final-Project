@@ -1,3 +1,59 @@
 \section{Introduction}
-\todo{Adapt the proposal's introduction (docs/proposal.pdf). State H1--H3 as
-tested, and the scope actually reached: which joints, single-joint and reaching.}
+\begin{figure*}[t]
+\centering
+\hfil
+\begin{tabular}{@{}c@{\hspace{5mm}}c@{\hspace{5mm}}c@{}}
+  \includegraphics[height=4.4cm,trim={101bp 110bp 17bp 91bp},clip]{arm-render.png} &
+  \includegraphics[height=4.4cm]{arm_lab.jpg} &
+  \includegraphics[height=4.4cm]{arm_window.jpg} \\
+  \footnotesize (a) & \footnotesize (b) & \footnotesize (c)
+\end{tabular}\hfil
+\caption{The arm. (a)~CAD render of the six-joint arm and its gripper. (b)~The arm in the OptiTrack lab during a test
+run, with the recording window on the laptop. (c)~The recording window during the same run: the arm where OptiTrack
+tracks it (orange) over the simulated preview of the same policy on the same target (green); white dots mark the
+balls.}
+\label{fig:arm}
+\end{figure*}
+
+Reinforcement learning in simulation lets a robot practice a task thousands of times in minutes, without wear or
+risk. GPU-parallel simulators now train locomotion and manipulation policies on a single GPU and transfer them to real
+robots~\cite{zakka2025playground,rudin2022walk}. But the simulated robot is an idealized model, and every difference
+from the hardware, such as unmodeled friction, backlash, compliance or wrong masses, shows up as error on the real
+robot. This sim-to-real gap is largest on low-cost arms with 3D-printed links, belt drives and stepper motors, the very
+hardware that makes robot learning affordable.
+
+Two recent methods attack the gap from opposite sides. ASAP~\cite{he2025asap} learns a \emph{delta action model}
+from real rollouts, a correction that makes the simulator reproduce the robot, and fine-tunes the policy in the
+corrected simulator. Actuator reality shaping~\cite{yamamori2026shaping} instead controls each real joint so that it
+responds like its simulated model. The standard alternative, domain randomization~\cite{peng2018dr,tobin2017dr},
+trains over randomized dynamics so that the real robot looks like one more sample.
+
+This project brings these methods to a six-joint arm we designed and 3D-printed ourselves (Fig.~\ref{fig:arm}). Its
+closed-loop stepper drivers read encoders on the motor shafts, before the belt and cycloidal reductions, so the arm
+cannot sense what its drives do past them. We therefore track the links with an OptiTrack motion-capture system as
+ground truth. The proposal asked four questions: how large the gap is and where it comes from (Q1), how much of it the
+encoders see (Q2), whether the published methods beat domain randomization on this hardware (Q3), and whether the
+learned correction needs ground truth or can be fitted from the arm's own encoders (Q4). Its hypotheses were that
+(H1)~most of the gap comes from the drives, past the encoders; (H2)~the delta action model and reality shaping both
+reduce the gap more than domain randomization alone; and (H3)~a delta action model fitted on OptiTrack data closes
+much more of the gap than one fitted on encoder data.
+
+The scope narrowed as the hardware came together. All six joints of the arm now drive, so the task became a six-joint
+\emph{pose reach}: the gripper to a target position and orientation. Actuator reality shaping was dropped for time,
+and because the drivers accept no current or torque command, its controller would have needed a speed-mode
+adaptation. The encoder-fitted delta model was dropped once the first data showed that the encoders follow the
+simulator closely: it would have had almost nothing to correct (Section~\ref{sec:res-gap}). That observation is H3's
+premise, and we report it as such. In its place we fine-tuned two policies with the same OptiTrack-fitted delta
+model, one from the domain-randomized policy (ASAP's recipe) and one from the nominal policy.
+
+Our contributions are:
+\begin{itemize}
+\item a sim-to-real pipeline for a low-cost arm, from its CAD-generated URDF to a live policy loop, every motion checked
+  in simulation first;
+\item a split of the arm's gap into what its encoders see and what only motion capture sees, which places it past the
+  encoders, in the shoulder and elbow;
+\item a reimplementation of ASAP's delta action model for an arm that observes only encoders, whose corrected simulator
+  predicts the real arm's reaching error;
+\item a comparison of four policies on held-out targets, in which fine-tuning with the delta model, not domain
+  randomization, moved the real gripper closer.
+\end{itemize}

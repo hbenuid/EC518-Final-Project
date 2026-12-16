@@ -276,7 +276,18 @@ After the presentation:
       **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them
       (`trial_charts`, branch `analysis/every-joint-figures`) was never committed, and only its PNGs survive in
       `runs/presentation/`.
+      Dec 16, for the report (the user's call: the gap split, not orientation): `simgap.analysis.report` makes every
+      figure and table the report cites, into `report/figures/` and `report/generated/`: the gap split on Lab 1's
+      training runs (`docs/experiments.md` E1), the delta model's replays, E2 per round, in sim, and target by target.
+      Orientation is not scored, and the Dec 7 charts are not re-made.
 - [ ] P10 Report (`report/`): sections filled, `\todo{}`s gone, figures from P9. **Milestone 8** (Dec 17).
+      Dec 16: drafted in full, 8 pages with references (the user's length), every section by Claude for the user and
+      Thanu to edit; builds with `make` in `report/`.
+      Dec 16, against the course rubric (the user pasted it): the method's equations and a table of the differences from
+      ASAP, a data table (`simgap.analysis.report --only data`), related work set against ours, a conclusion and
+      future-work section, and an appendix for the work distribution, whose names are `\todo{}`s for the user and Thanu.
+      Body 8 pages, appendix and references on page 9. Submission (Dec 17, 11:59 PM, by email): the PDF, a zip of the
+      code, and the Drive link to the data.
 
 ### Week 1: Nov 17–22
 
