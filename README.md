@@ -11,6 +11,8 @@ The arm's encoders sit before its belt and cycloidal reductions, so the project 
 correction needs ground truth. It is fitted once on encoder data and once on OptiTrack motion capture.
 
 - **Proposal**: [`docs/proposal.pdf`](docs/proposal.pdf)
+- **Presentation** (Dec 9): [`docs/presentation.pdf`](docs/presentation.pdf). The deck builds with
+  `runs/presentation/render.sh`, from the Google deck's download and the media beside it (both git-ignored).
 - **Plan, status, open decisions**: [`PLAN.md`](PLAN.md)
 - **Working rules** (git, uv, the submodule, hardware safety, SCC): [`AGENTS.md`](AGENTS.md)
 - **The arm**: [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at `third_party/robotic-arm`. Its
@@ -40,6 +42,7 @@ PLAN.md                  the live plan: milestones, tasks, open decisions, risks
 AGENTS.md                working rules (Claude Code reads it; they hold for people too)
 docs/
   proposal.pdf           the revised proposal
+  presentation.pdf       the Dec 9 final presentation
   hardware.md            the arm: joints, reductions, encoders, CAN, the limits that shape the experiments
   sim.md                 Playground 1.0.1 stack, the arm's scene, environments, randomization, sysid
   methods.md             DR and the delta action model (reality shaping, dropped): what is implemented and how
@@ -60,5 +63,6 @@ scc/                     SCC job templates
 tests/                   pytest; no hardware, network or GPU
 report/                  final report (IEEEtran; `make` in report/)
 third_party/robotic-arm/ submodule: the arm's CAD, URDF and driver (the robotic_arm package and its CLI)
-data/, runs/             git-ignored: recorded trials, training outputs
+data/, runs/             git-ignored: recorded trials, training outputs (runs/presentation/'s deck build script is tracked)
+media/                   git-ignored: the deck, its videos, the Lab footage (media/README.md)
 ```

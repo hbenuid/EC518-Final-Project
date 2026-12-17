@@ -80,7 +80,10 @@ addopts = ["-n", "auto", "--dist", "worksteal"]
 [tool.ruff]
 # Lint only (`uv run ruff check`); `ruff format` is not adopted, as in robotic-arm.
 line-length = 120
-extend-exclude = ["third_party"]   # robotic-arm is linted in its own repo, under its own config
+extend-exclude = [
+    "third_party",   # robotic-arm is linted in its own repo, under its own config
+    "runs",          # outputs, and the one-off deck build script tracked beside them (runs/presentation/)
+]
 
 [tool.ruff.lint]
 # ruff's defaults plus pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify - robotic-arm's set.
