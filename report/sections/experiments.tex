@@ -18,8 +18,7 @@ Lab 1 (35~minutes, five joints), the same runs the delta model is fitted on.
 
 \subsection{Closing the Gap on the Arm (Q3, H2)}
 \emph{Targets.} Before any run, 30 training and 10 test pose targets were drawn from the bank of safe poses and spread
-over its range by $k$-means over the tips' poses, no training target within 10~cm of a test target; 45 more training
-targets were added the same day, each at least 9~cm from every test target. The test targets were never used to fit anything. One test
+over its range by $k$-means over the tips' poses, no training target within 10~cm of a test target. Another 45 training targets were added the same day, each at least 9~cm from every test target. The test targets were never used to fit anything. One test
 target, test-07, is left out of every method: the nominal policy ends it with the shoulder near its limit, from where
 every path back to the parking pose takes the gripper into the table, so the pre-run check refused it. Nominal\,+\,$\Delta$
 also leaves out test-04 for the same reason (its way back passes 2.5~cm over the table).
@@ -27,11 +26,11 @@ also leaves out test-04 for the same reason (its way back passes 2.5~cm over the
 \emph{Sessions.} Lab 1 (Dec.~8) recorded the randomized policy on the training targets twice, for the delta model, and
 M0 and M1 on the test targets once. Lab 2 (Dec.~9) recorded M3, nominal\,+\,$\Delta$ and further rounds of M0 and M1
 on the test targets, in two sessions, re-homed after each of two power cuts. In all, M0 ran three rounds and the others
-two each; one more round of M1 stopped after three runs when the power was cut.
+two each. One more round of M1 stopped after three runs when the power was cut.
 The runs of a round are chained: each test target is reached from where the previous one ended, as in training, so
 all methods meet the same targets in the same order. Table~\ref{tab:data} lists everything recorded: 112 runs and 54
 minutes of policy motion, of which the 35 minutes of training runs fit $\Delta$ and the rest only evaluate. Each run
-logs the commands, the encoders and OptiTrack (Section~\ref{sec:platform}, Fig.~\ref{fig:recording}); the live loop
+logs the commands, the encoders and OptiTrack (Section~\ref{sec:platform}, Fig.~\ref{fig:recording}). The live loop
 kept its 20~ms step in every run (47.6--49.9 steps per second against the 50 it aims for).
 
 \begin{table}[t]
@@ -61,11 +60,11 @@ through the URDF's forward kinematics, where the policy believed it was. The tip
 about its mean over the same 2~s, a measure of how still the arm holds. Orientation is not scored: wrist roll's slipping
 drive left the gripper's roll arbitrary, and scoring its pointing direction alone was left for later. Two methods are
 compared on the test targets both have OptiTrack scores for, each target's rounds averaged, with the two-sided exact
-Wilcoxon signed-rank test~\cite{wilcoxon1945}; with seven targets, the smallest possible $p$ is 0.016. OptiTrack lost
+Wilcoxon signed-rank test~\cite{wilcoxon1945}. With seven targets, the smallest possible $p$ is 0.016. OptiTrack lost
 the tip in test-06 in most runs, so 7--9 targets are compared.
 
-\emph{Methods.} M0 is the nominal policy and M1 the domain-randomized one; neither used real data. M3 is M1
-fine-tuned with $\Delta$, and nominal\,+\,$\Delta$ is M0 fine-tuned with $\Delta$; both used the 35~minutes of Lab 1.
+\emph{Methods.} M0 is the nominal policy and M1 the domain-randomized one. Neither used real data. M3 is M1
+fine-tuned with $\Delta$, and nominal\,+\,$\Delta$ is M0 fine-tuned with $\Delta$. Both used the 35~minutes of Lab 1.
 H2 holds if M3 settles closer than M1. We also check how well each simulator predicted the arm: every policy is run in
 the plain simulator and in the simulator with $\Delta$, in 128 worlds with two 14~s holds each, the tip's distance read
 60~ms before each hold ends.

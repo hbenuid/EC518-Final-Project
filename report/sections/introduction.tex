@@ -41,8 +41,7 @@ much more of the gap than one fitted on encoder data.
 The scope narrowed as the hardware came together. All six joints of the arm now drive, so the task became a six-joint
 \emph{pose reach}: the gripper to a target position and orientation. Actuator reality shaping was dropped for time,
 and because the drivers accept no current or torque command, its controller would have needed a speed-mode
-adaptation. The encoder-fitted delta model was dropped once the first data showed that the encoders follow the
-simulator closely: it would have had almost nothing to correct (Section~\ref{sec:res-gap}). That observation is H3's
+adaptation. The encoder-fitted delta model was dropped once the first data showed that the encoders follow the simulator closely, so it would have had almost nothing to correct (Section~\ref{sec:res-gap}). That observation is H3's
 premise, and we report it as such. In its place we fine-tuned two policies with the same OptiTrack-fitted delta
 model, one from the domain-randomized policy (ASAP's recipe) and one from the nominal policy.
 

@@ -3,7 +3,7 @@
 
 \emph{H1: the gap is past the encoders.} On every joint the drivers followed the simulated servo, on average to
 0.1$^\circ$, while OptiTrack placed the shoulder and elbow 5--6$^\circ$ away. We had expected backlash, a few tenths of a degree that
-comes and goes with each reversal (the cycloidal drive's designed play is $\pm 0.4^\circ$); we found a larger, slowly
+comes and goes with each reversal (the cycloidal drive's designed play is $\pm 0.4^\circ$). We found a larger, slowly
 varying offset that depends on the pose, as homing errors, sag under gravity and compliant printed links would give.
 
 \emph{Why domain randomization did not help.} Our randomization perturbs masses, gains, friction and delay around their
@@ -13,7 +13,7 @@ target was, 2--4~cm from the real tip. Randomizing joint offsets too would at be
 
 \emph{H2: partly supported.} ASAP's recipe, M3, was closer than domain randomization on most targets but not
 significantly, and it moved the most while holding. The same delta model used to fine-tune the nominal policy beat both
-baselines, at $p = 0.047$ and $p = 0.016$. Why DR and $\Delta$ combined worse is open; in randomized worlds, 400
+baselines, at $p = 0.047$ and $p = 0.016$. Why DR and $\Delta$ combined worse is open. In randomized worlds, 400
 iterations may give too little signal about the one bias that mattered. Reality shaping was not tested.
 
 \emph{H3: not tested directly, but its premise holds.} The encoder-fitted delta model was dropped because the encoders
@@ -27,7 +27,7 @@ plain simulator predicted the encoders' view just as well, which is a warning: j
 showed no gap at all.
 
 \emph{Limitations.} The comparison rests on 7--9 test targets, two or three rounds per method, and one arm over two
-days, re-homed after two power cuts; no comparison would survive a correction for the six we made, and with seven
+days, re-homed after two power cuts. No comparison would survive a correction for the six we made, and with seven
 targets none could. Two test targets were left out by the safety check, orientation was not scored, and wrist roll's
 drive slipped throughout. $\Delta$'s replay error was measured on its own training runs, all from one policy. And we
 did not try the cheapest fix for a mostly constant offset: calibrating each encoder against OptiTrack.
@@ -36,8 +36,7 @@ did not try the cheapest fix for a mostly constant offset: calibrating each enco
 On a 3D-printed arm with closed-loop steppers, the sim-to-real gap lies past the encoders, mostly as a pose-dependent
 offset of 5--6$^\circ$ at the shoulder and elbow that the arm's own sensors cannot see. Domain randomization does not
 close it, because the policy cannot observe it. ASAP's delta action model, fitted on 35~minutes of motion capture and
-with the policy made to observe its encoders during fine-tuning, captured it well enough to predict each policy's real
-error; fine-tuning the nominal policy with it moved the real gripper about 30\,\% closer to its targets than either
+with the policy made to observe its encoders during fine-tuning, captured it well enough to predict each policy's real error. Fine-tuning the nominal policy with it moved the real gripper about 30\,\% closer to its targets than either
 baseline. Motion capture was needed only to fit the correction.
 
 Several directions follow. \emph{Is a learned model needed at all?} A per-joint calibration against OptiTrack, fixed
@@ -47,6 +46,6 @@ before learning; if not, the difference measures what is dynamic in the gap.
 supply the few minutes of data $\Delta$ needs, bringing the pipeline within the budget of the arm itself. \emph{Closing the loop.}
 ASAP can be iterated, refitting $\Delta$ on the fine-tuned policy's own runs, with the simulator with $\Delta$ ranking
 candidate policies before they use arm time. \emph{Both sides of the gap.} Reality shaping through the drivers' speed mode could align the motor side while
-$\Delta$ handles what lies past it; an encoder-fitted $\Delta$ would test H3 directly. \emph{A calmer correction.} Fine-tuning doubled the simulated residual motion because the stillness term acts within
-3~cm of the target and the fine-tuned policies settle 37--43~mm away; making it act wherever the policy stops should fix
+$\Delta$ handles what lies past it. An encoder-fitted $\Delta$ would test H3 directly. \emph{A calmer correction.} Fine-tuning doubled the simulated residual motion because the stillness term acts within
+3~cm of the target and the fine-tuned policies settle 37--43~mm away. Making it act wherever the policy stops should fix
 that. Finally, scoring orientation, more test targets and grasping would show whether the gain holds for manipulation.

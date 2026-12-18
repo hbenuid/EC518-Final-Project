@@ -2,13 +2,11 @@
 \label{sec:platform}
 
 \subsection{The Arm}
-The arm (Fig.~\ref{fig:arm}) has six revolute joints and a parallel gripper. Its links are printed in PETG; the whole
-arm weighs 6.7~kg according to its CAD model, of which 5.3~kg turns with the base. Each joint is driven by a NEMA~17
+The arm (Fig.~\ref{fig:arm}) has six revolute joints and a parallel gripper. Its links are printed in PETG. The whole arm weighs 6.7~kg according to its CAD model, of which 5.3~kg turns with the base. Each joint is driven by a NEMA~17
 stepper motor with an MKS SERVO42D closed-loop driver through a reduction: GT2 belts at base yaw (6:1), forearm roll
 and wrist pitch (4.5:1) and wrist roll (2:1), a 21:1 cycloidal drive at the shoulder, and a 5:1 planetary gearbox and a
 belt (22.5:1 in all) at the elbow. The gripper's
-hobby servo held the jaws still in every experiment here. A Hall switch on each joint lets the arm home itself; homing
-sets each joint's zero.
+hobby servo held the jaws still in every experiment here. A Hall switch on each joint lets the arm home itself. Homing sets each joint's zero.
 
 Each driver closes its own position loop on a 14-bit magnetic encoder (16384 counts per turn) on its motor shaft, so the
 encoders measure the motors, not the joints: backlash, belt stretch and the compliance of printed parts past each
@@ -31,8 +29,7 @@ roll axis 118~mm past the wrist, so the gripper's roll does not move it.
 
 \subsection{Data and Safety}
 Every run logs the commands sent, the encoder readings and the OptiTrack poses on one clock, with the arm's settings,
-so that it can be replayed in simulation from its files alone. OptiTrack's poses are dated by Motive's frame clock; a
-sharp step of the base at the start and end of each session puts them 12--13~ms behind the encoders.
+so that it can be replayed in simulation from its files alone. OptiTrack's poses are dated by Motive's frame clock. A sharp step of the base at the start and end of each session puts them 12--13~ms behind the encoders.
 
 Safety shaped the experiments. The arm's joint limits do not keep it off the table or off itself, so before anything
 moves, the whole run is played in simulation and every pose is checked: every part at least 5~cm above the table and
