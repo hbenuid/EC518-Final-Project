@@ -38,8 +38,8 @@ the gap comes from past the encoders, and nearly all of it from the shoulder and
 Most of that is an offset that changes little within a run. About each run's own mean, the shoulder's
 $e_\mathrm{drive}$ falls to 1.2$^\circ$ RMS, below its $e_\mathrm{motor}$, and the elbow's to 2.3$^\circ$, about equal
 to it. But it is not a single constant. The shoulder's ranges from 3.7$^\circ$ to 7.5$^\circ$ over the runs and grows
-with the shoulder's angle (correlation 0.77); the elbow's ranges from 0.1$^\circ$ to 7.9$^\circ$. A homing switch that
-trips a few degrees early would give a constant; this depends on the pose, as sag under the arm's weight through the
+with the shoulder's angle (correlation 0.77). The elbow's ranges from 0.1$^\circ$ to 7.9$^\circ$. A homing switch that
+trips a few degrees early would give a constant, but this depends on the pose, as sag under the arm's weight through the
 drives and printed links would. At the end effector, 6$^\circ$ at the shoulder alone moves the tip several
 centimeters.
 
@@ -58,7 +58,7 @@ Replayed in the simulator with $\Delta$ in the loop, the training runs follow Op
 1.54$^\circ$ RMS over the five joints, against 3.46$^\circ$ for the original simulator (Fig.~\ref{fig:gap}b): the
 shoulder from 6.0$^\circ$ to 1.4$^\circ$, the elbow from 6.2$^\circ$ to 2.1$^\circ$. The joints whose gap was small
 gain little. Fig.~\ref{fig:trace} shows one run. $\Delta$ removes the offset through most of it, but on the elbow's
-move between 12 and 22~s it leaves 3--6$^\circ$. These replays are the runs $\Delta$ was fitted on; the held-out test
+move between 12 and 22~s it leaves 3--6$^\circ$. These replays are the runs $\Delta$ was fitted on. The held-out test
 of $\Delta$ is whether it predicts how policies do on the test targets (Section~\ref{sec:res-predict}).
 
 \subsection{Policies in Simulation}
@@ -131,7 +131,7 @@ Table~\ref{tab:arm} and Fig.~\ref{fig:settled} give each method's settled distan
 and M1 settle 25--41~mm from their targets, close to the plain simulator's 30--31~mm. By OptiTrack they settle
 59--67~mm away, in every round: the 2--4~cm in between is the gap the encoders cannot see, and a policy observing them
 cannot correct it. Domain randomization did not help. M1 settled no closer than M0 (63--66~mm), and target by target
-it was closer on 3 of 8 ($p = 0.64$, Table~\ref{tab:compare}).
+it was closer on 3 of 8 ($p = 0.64$, Table~\ref{tab:compare}, Fig.~\ref{fig:targets}).
 
 Fine-tuning with $\Delta$ moved the real tip closer. Nominal\,+\,$\Delta$ settled 36--40~mm from its targets by
 OptiTrack, while its encoders said 66--71~mm: it deliberately stops where the encoders say it is off, because that is

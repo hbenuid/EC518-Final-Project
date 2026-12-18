@@ -5,12 +5,12 @@ and printed parts, widen the gap. We study it on a six-joint, 3D-printed desktop
 motors whose encoders sit before the reductions, and replicate ASAP's delta action model, which learns from real
 rollouts a correction that makes the simulator reproduce the robot. OptiTrack motion capture serves as ground truth.
 Over 35 minutes of a domain-randomized policy's runs, the encoders stay within about 2 degrees RMS of the simulator on
-every joint, while OptiTrack puts the shoulder and elbow 5 to 6 degrees away: the gap lies past the encoders, where the
+every joint, while OptiTrack puts the shoulder and elbow 5 to 6 degrees away. The gap lies past the encoders, where the
 arm cannot sense it. A delta action model fitted on these runs brings the replayed simulator from 3.5 to 1.5 degrees
 RMS of the real joints, and the corrected simulator predicted each policy's real reaching error within a few
 millimeters before it ran. On held-out pose targets, domain randomization settles no closer than the nominal policy,
 6 to 7 centimeters away by OptiTrack. The nominal policy fine-tuned with the delta model settles 42 millimeters from its
 targets against 60 for the nominal policy and 63 for domain randomization, closer on 6 of 7 and 7 of 7 targets, and
 holds the stillest. Fine-tuning the domain-randomized policy instead, as ASAP does, was closer on most targets but not
-significantly. Motion capture is needed once, to fit the correction; the deployed policy runs on its encoders alone.
+significantly. Motion capture is needed once, to fit the correction. The deployed policy runs on its encoders alone.
 \end{abstract}
