@@ -31,8 +31,8 @@ two each; one more round of M1 stopped after three runs when the power was cut.
 The runs of a round are chained: each test target is reached from where the previous one ended, as in training, so
 all methods meet the same targets in the same order. Table~\ref{tab:data} lists everything recorded: 112 runs and 54
 minutes of policy motion, of which the 35 minutes of training runs fit $\Delta$ and the rest only evaluate. Each run
-logs the commands, the encoders and OptiTrack (Section~\ref{sec:platform}); the live loop kept its 20~ms step in every
-run (47.6--49.9 steps per second against the 50 it aims for).
+logs the commands, the encoders and OptiTrack (Section~\ref{sec:platform}, Fig.~\ref{fig:recording}); the live loop
+kept its 20~ms step in every run (47.6--49.9 steps per second against the 50 it aims for).
 
 \begin{table}[t]
 \caption{Data Recorded on the Arm}
@@ -46,6 +46,14 @@ run (47.6--49.9 steps per second against the 50 it aims for).
 cuts. A training run reaches five targets, a test run one; each target is held 14~s. Runs stopped by a power cut are not
 counted.}
 \end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[height=7.5cm]{lab_recording.jpg}
+\caption{Recording in the OptiTrack lab. A policy drives the arm through the live loop while the laptop logs the run and
+shows the recording window, with the arm as OptiTrack tracks it.}
+\label{fig:recording}
+\end{figure}
 
 \emph{Metric.} A run's \emph{settled distance} is the median, over the last 2~s of its 14~s hold, of the distance from
 the tip to its target position. We measure it twice: by OptiTrack, where the tip actually was, and by the encoders

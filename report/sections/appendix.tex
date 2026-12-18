@@ -1,23 +1,48 @@
-\appendix[Work Distribution]
-\todo{Replace each ``who'' with what happened in practice (the rubric asks for the final split, not the midterm
-plan), then delete this note.}
+\appendices
+
+\section{Work Distribution}
 
 \begin{center}
 \footnotesize
-\begin{tabular}{@{}p{0.66\columnwidth}p{0.26\columnwidth}@{}}
+\begin{tabular}{@{}p{0.58\columnwidth}p{0.36\columnwidth}@{}}
 \toprule
 task & who \\
 \midrule
-Arm: CAD, printing, assembly, drivers and motor software & \todo{who} \\
-Simulation of the arm and its actuator model & \todo{who} \\
-Pose-reach task and policy training (PPO, DR) on SCC & \todo{who} \\
-OptiTrack: markers, rigid bodies, streaming, registration & \todo{who} \\
-Recording software, safety checks, live policy loop & \todo{who} \\
-Lab sessions on the arm (Lab 1, Lab 2) & \todo{who} \\
-Delta action model and fine-tuning & \todo{who} \\
-Analysis and figures & \todo{who} \\
-Presentation & \todo{who} \\
-Report & \todo{who} \\
+Arm: CAD and printing & B. Hsu, T. Jayakumar \\
+Arm: assembly, drivers and motor software & B. Hsu, T. Jayakumar \\
+Simulation of the arm and its actuator model & B. Hsu \\
+Pose-reach task and policy training (PPO, DR) on SCC & B. Hsu \\
+OptiTrack: markers, rigid bodies, streaming, registration & T. Jayakumar \\
+Recording software, safety checks, live policy loop & B. Hsu, T. Jayakumar \\
+Lab sessions on the arm (Lab 1, Lab 2) & B. Hsu, T. Jayakumar \\
+Delta action model and fine-tuning & B. Hsu \\
+Analysis and figures & B. Hsu \\
+Presentation & B. Hsu, T. Jayakumar \\
+Report & T. Jayakumar \\
 \bottomrule
 \end{tabular}
 \end{center}
+
+\section{Additional Figures}
+
+Fig.~\ref{fig:run} shows another recording session and Fig.~\ref{fig:poses} the assembled arm.
+
+\begin{figure}[h]
+\centering
+\includegraphics[height=7cm]{lab_run.jpg}
+\caption{A run in progress. The recording window shows the arm as OptiTrack tracks it beside the run's log, with the
+STOP button that halts every motor.}
+\label{fig:run}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tabular}{@{}c@{\hspace{3mm}}c@{}}
+  \includegraphics[height=5.3cm]{arm_pose_a.jpg} &
+  \includegraphics[height=5.3cm]{arm_pose_b.jpg} \\
+  \footnotesize (a) & \footnotesize (b)
+\end{tabular}
+\caption{The assembled arm in two poses. The grey balls on each link are OptiTrack's markers; GT2 belts drive base yaw
+(on top of the base) and the elbow (orange pulley).}
+\label{fig:poses}
+\end{figure}
