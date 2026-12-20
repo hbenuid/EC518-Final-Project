@@ -1,6 +1,6 @@
-"""The real arm for experiments, over robotic_arm (the arm's driver, PLAN.md D9): the dashboard's limits, e-stop.
+"""The real arm for experiments, over robotic_arm (the arm's driver, docs/project-log.md D9): the dashboard's limits, e-stop.
 
-- **Limits, speed and ramp are the dashboard's** (the user's call, Dec 7): each joint's saved Min / Max, normal speed
+- **Limits, speed and ramp are the dashboard's** (our call, Dec 7): each joint's saved Min / Max, normal speed
   and board ramp (`acc`) in robotic_arm's arm_settings.json, as the dashboard shows and sets them. No move goes
   faster than the normal speed (below the saved Speed limit), trials included, and every 0xF5 carries the saved ramp
   exactly. A joint with no Min and Max saved, or with no ramp (acc 0), cannot be moved. Every command's speed and acc go in

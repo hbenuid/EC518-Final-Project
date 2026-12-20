@@ -103,7 +103,7 @@ def world(variant: str = C.DEFAULT_VARIANT, target: bool = False) -> mujoco.MjSp
         name="fill", pos=[-0.8, 0.6, 1.2], dir=[0.55, -0.4, -0.73], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
         diffuse=[0.3, 0.3, 0.3], castshadow=False,
     )
-    # base_link's frame is on the base's bottom face (docs/hardware.md), so the floor at z = 0 is the table top.
+    # base_link's frame is on the base's bottom face (docs/platform/hardware.md), so the floor at z = 0 is the table top.
     spec.attach(arm(variant), prefix=C.ATTACHMENT_PREFIX, frame=spec.worldbody.add_frame())
 
     if target:
@@ -189,7 +189,7 @@ def _physics_options(spec: mujoco.MjSpec) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Build the arm's scene; view it or write it out for inspection.")
-    parser.add_argument("--variant", choices=C.VARIANTS, default=C.DEFAULT_VARIANT, help="D1 variant (PLAN.md)")
+    parser.add_argument("--variant", choices=C.VARIANTS, default=C.DEFAULT_VARIANT, help="D1 variant (docs/project-log.md)")
     parser.add_argument("--target", action="store_true", help="add the reach target")
     parser.add_argument("--save-xml", type=Path, metavar="PATH", help="write the compiled model's XML here")
     parser.add_argument("--view", action="store_true", help="drive the arm in MuJoCo's viewer (simgap.sim.view)")

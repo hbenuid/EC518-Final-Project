@@ -12,7 +12,7 @@ Sources in the submodule:
 - `cad/docs/open_issues.md`: the one list of what is not settled on the arm.
 - `cad/docs/cycloidal_drive.md`: the shoulder drive (§1.3 backlash, §7 performance).
 - `software/control/`: the `robotic_arm` package, which this repo installs from the submodule (the `robot` extra,
-  PLAN.md D9). It holds the CAN interface, the MKS SERVO42D protocol (`src/robotic_arm/motor_driver.py`, checked
+  docs/project-log.md D9). It holds the CAN interface, the MKS SERVO42D protocol (`src/robotic_arm/motor_driver.py`, checked
   against manual V1.0.9), the joint table (`src/robotic_arm/config.py`), a fake bus (`robotic_arm.fake`) and the CLI.
   `docs/mks_can_protocol.md` is its command reference. Its "Errata in manual V1.0.9" section lists the example frames,
   DLCs and captions the manual gets wrong.
@@ -35,10 +35,10 @@ base_yaw axis, with Z up and X forward. The URDF is in metres, kilograms and rad
 
 The URDF puts every effort at 5 N·m (wrist_roll 1) and every velocity at 1 rad/s (wrist_roll 2). These are
 `[ESTIMATE]` placeholders, not measurements. The positive-motion sign of every axis is also `[ESTIMATE]`
-(`cad/robot/frames.py`). Confirming the signs on the hardware is a task in `PLAN.md`: sim and real must agree on them
+(`cad/robot/frames.py`). Confirming the signs on the hardware is a task in `docs/project-log.md`: sim and real must agree on them
 before any policy runs.
 
-Since Nov 17 every joint is drivable in sim, for training and experiments (PLAN.md D1). The three DRIVEN joints
+Since Nov 17 every joint is drivable in sim, for training and experiments (docs/project-log.md D1). The three DRIVEN joints
 come first on the real arm. The wrist follows on the same bus and drivers. The gripper needs a driver of its own (see
 below).
 
@@ -105,14 +105,14 @@ The manual is in `docs/papers/` and on
   and better behaviour under load. The package takes the python-can interface as a parameter
   (`CANInterface("can0", "socketcan", bitrate=None)`; the bitrate is then set by `ip link`), and its launcher skips the
   serial-port search under `--interface socketcan`, so the software works with either firmware. This is decision D7 in
-  `PLAN.md`.
+  `docs/project-log.md`.
 - **Which CAN id drives which joint is not confirmed** (`cad/docs/open_issues.md` "Not confirmed"). `config.py`'s
   `JOINTS` lists all six joints with the CAD's reductions, hard limits and home angles. Its CAN ids (1–6 in chain
   order) are placeholders, and the boards' MKS firmware is not known. Its signs, at the pinned `6d5fb21` (unchanged since `748e311`): base_yaw −1,
-  measured; forearm_roll and wrist_pitch −1, the user's call on the arm (their + jog turned the other way); the rest +1,
+  measured; forearm_roll and wrist_pitch −1, our call on the arm (their + jog turned the other way); the rest +1,
   placeholders. This repo keeps its own
   joint map (`src/simgap/robot/`) until E0 confirms it on the bench, and the measured values go back upstream to
-  `config.py` (PLAN.md A4).
+  `config.py` (docs/project-log.md A4).
 
 ### The gripper's MG996R
 
@@ -126,7 +126,7 @@ The gripper is not on the bus. Its MG996R hobby servo takes a 50 Hz PWM position
 - **Stall torque** is 9.4 kgf·cm at 4.8 V and 11 at 6 V (TowerPro datasheet, unverified). That is up to about 130 N
   across both racks at the pinion.
 
-Driving it needs its own driver (PLAN.md R6, D8).
+Driving it needs its own driver (docs/project-log.md R6, D8).
 
 ## Home sensors
 
@@ -148,7 +148,7 @@ or from a fixed jig pose (`docs/mocap.md`).
   - a 50 g marker plate in place of the forearm: 2.6 N·m at the shoulder
 
   The full arm can exceed what the shoulder holds. This drives the "what is mounted past the elbow" decision in
-  `PLAN.md`. Masses come from the CAD (PETG at 1.27 g/cm³, motors at datasheet or estimated values), so they are
+  `docs/project-log.md`. Masses come from the CAD (PETG at 1.27 g/cm³, motors at datasheet or estimated values), so they are
   themselves estimates.
 - **Elbow belt load.** The 5:1 gearbox puts about 1.9 N·m on the elbow's 20T, unchecked against the belt's rating
   (`open_issues.md`). The test commands keep elbow accelerations moderate.

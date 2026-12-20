@@ -167,7 +167,7 @@ def text(v: View, urdf_map: dict[str, tuple[float, float]], head: str) -> tuple[
 
 AGREE_DEG = 15.0   # the most a joint may differ, encoder vs OptiTrack, before a run: Dec 6 measured up to 7.7 (elbow)
 # Joints whose drive slips, so OptiTrack sees the link, not the motor: wrist_roll's gripper stopped rolling in Lab 1
-# (Dec 8) and was left so (PLAN.md P8). The check before a run leaves them out (the user's call, Dec 9: 64 deg apart
+# (Dec 8) and was left so (docs/project-log.md P8). The check before a run leaves them out (our call, Dec 9: 64 deg apart
 # after three runs); a power cut still shows on the other joints, whose boards lose their counts with it.
 SLIPPING = ("wrist_roll",)
 

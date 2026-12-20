@@ -1,4 +1,4 @@
-"""Recreate a recorded trial, or a whole run, in sim from its recorded files alone (the user's requirement, Dec 7).
+"""Recreate a recorded trial, or a whole run, in sim from its recorded files alone (our requirement, Dec 7).
 
     uv run python -m simgap.record.replay --session data/2026-12-07_e1_old --trial e1_base_yaw_steps-s0_r1
     uv run python -m simgap.record.replay --session data/2026-12-07_e1_old --run 2026-12-07T14-03-11
@@ -16,7 +16,7 @@ session ran under.
   (actuator.Ramp), followed by the position servo. A joint with no command holds where it started.
 - The joints' range limits, and the motors' target ranges, are lifted: the real arm kept its own limits as it ran, and
   some of its poses lie past the URDF's ranges (the shoulder's preset at URDF -134.4, wrist_roll's map at 178.9:
-  PLAN.md R5). The torque caps stay.
+  docs/project-log.md R5). The torque caps stay.
 
 The result is q_sim (docs/experiments.md), written to runs/replay/<session>/<name>.npz beside the encoder's angles,
 with the RMS of q_sim - q_enc per joint (e_motor) printed.

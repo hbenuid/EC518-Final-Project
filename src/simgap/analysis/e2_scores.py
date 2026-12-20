@@ -1,4 +1,4 @@
-"""E2's scores (PLAN.md P8): where each test run's tip settled, by the encoders and by OptiTrack, and the methods
+"""E2's scores (docs/project-log.md P8): where each test run's tip settled, by the encoders and by OptiTrack, and the methods
 compared target by target, from the raw sessions.
 
     uv run python -m simgap.analysis.e2_scores                          # the sessions in SESSIONS
@@ -7,7 +7,7 @@ compared target by target, from the raw sessions.
 A run's **settled distance** is the median, over its hold's last 2 s (ending 60 ms before the hold does), of the tip's
 distance from its target: by the encoders through the URDF's forward kinematics (where the policy believed the tip
 was), and by OptiTrack's `tip` body through the registration, in the base body's frame (where it was). The tip is the
-URDF's tool0 site, on wrist_roll's axis, so the gripper's roll (its drive slipped in Lab 1, PLAN.md P8) does not move
+URDF's tool0 site, on wrist_roll's axis, so the gripper's roll (its drive slipped in Lab 1, docs/project-log.md P8) does not move
 it. The **spread** is the RMS of OptiTrack's tip about its mean over the same 2 s: how much the arm still moves while
 it should hold still. A run whose tip OptiTrack never saw in that window has no OptiTrack score.
 

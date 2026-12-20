@@ -3,7 +3,7 @@ watching the arm as the encoders and OptiTrack see it, with a STOP.
 
     uv run python -m simgap.record.app
 
-**Outdated since Dec 8** (the user's call; the window's title and banner say so): sessions run from the recording
+**Outdated since Dec 8** (our call; the window's title and banner say so): sessions run from the recording
 window (`simgap.record.window`), which records the rest and the sync moves too. This window still works, for E1's
 single-joint trials, and the recording window is built on it.
 
@@ -127,7 +127,7 @@ PANEL_BG = (246, 246, 248)
 
 def compose(img: np.ndarray, clock: str, text: str) -> np.ndarray:
     """A video frame: the view, nothing drawn over the arm, and to its right a pale panel with the run's time big at
-    its top and `text` below (the user's call, Dec 8)."""
+    its top and `text` below (our call, Dec 8)."""
     h, w = img.shape[:2]
     im = Image.new("RGB", (w + PANEL_W, h), PANEL_BG)
     im.paste(Image.fromarray(img), (0, 0))
@@ -145,7 +145,7 @@ OLD = "_old"   # a registration or session folder ending so is kept for the reco
 
 def newest_registration() -> Path | None:
     """The newest OptiTrack registration in runs/mocap that is not labelled old (OLD): those predate the arm's
-    current balls or Motive bodies (the user's call, Dec 8). None until one is made."""
+    current balls or Motive bodies (our call, Dec 8). None until one is made."""
     found = sorted((p for p in V.RUNS.glob("*/registration.json") if not p.parent.name.endswith(OLD)),
                    key=lambda p: p.stat().st_mtime)
     return found[-1] if found else None

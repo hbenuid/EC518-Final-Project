@@ -7,7 +7,7 @@ and ramp as robotic-arm's dashboard saved them, the ones the real arm runs with 
 the position servo of `scene.py` through `servo_ctrl`.
 
 Without the ramp, a jump in the target saturates the servo at its torque cap and the joint overshoots by up to 2x
-the move (S2 in PLAN.md).
+the move (S2 in docs/project-log.md).
 
 Functions that take `joints` work on any set of motors, in that order: `constants.MOTORS[variant]` for a whole
 variant. Their default is the three DRIVEN joints.
@@ -62,7 +62,7 @@ def ramp_accel(acc: int, reduction: float) -> float:
 
 
 def session_caps(joints: Sequence[str] = C.DRIVEN, settings: Path = ARM_SETTINGS, limits: Path = LIMITS) -> JointCaps:
-    """Each joint's caps, in `joints`' order, as the real arm runs (the user's call, Dec 7: the dashboard's speeds
+    """Each joint's caps, in `joints`' order, as the real arm runs (our call, Dec 7: the dashboard's speeds
     and ramps, nothing faster or steeper).
 
     A revolute joint's speed is its saved normal speed (`speed_dps`, under its Speed limit) and its acceleration is

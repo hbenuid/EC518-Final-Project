@@ -1,4 +1,4 @@
-"""The live policy loop (`simgap.record.policy`, PLAN.md P4): it sees what the sim's policy sees, acts as the sim
+"""The live policy loop (`simgap.record.policy`, docs/project-log.md P4): it sees what the sim's policy sees, acts as the sim
 acts on it, previews in sim what the env would do, and on simulated boards drives, stops and records.
 
 The observation test is the main guard against a loop that silently feeds the policy the wrong thing. Environments run
@@ -364,7 +364,7 @@ def test_on_the_arm_the_policy_decides_every_tenth_of_a_second(tmp_path, checker
 
 
 def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, monkeypatch):
-    """The way back (the user's call, Dec 8): one-joint moves to where the run started, checked before anything moves
+    """The way back (our call, Dec 8): one-joint moves to where the run started, checked before anything moves
     and again from where the arm stopped, logged in the run's folder."""
     from robotic_arm.settings import load
 
@@ -393,7 +393,7 @@ def test_after_its_targets_each_joint_goes_back_to_the_start(tmp_path, checker, 
 
 
 def test_the_way_back_keeps_4_cm_off_the_table_and_the_policy_5(checker, monkeypatch):
-    """The user's call, Dec 9: DR+delta's test-04 ends where every way back takes the jaw 4.4 cm over the table. The
+    """Our call, Dec 9: DR+delta's test-04 ends where every way back takes the jaw 4.4 cm over the table. The
     way back holds to BACK_FLOOR_M (4 cm); the policy's own poses still to the checker's 5 cm, put back after."""
     from simgap.sim.clearance import FLOOR_M
 
@@ -442,7 +442,7 @@ def test_an_arm_off_the_preview_stops_when_asked_and_keeps_its_data(tmp_path, ch
 
 
 def test_an_arm_off_the_preview_is_not_stopped_by_default(tmp_path, checker):
-    """By default (the user's call, Dec 8) the sim preview stops nothing: the same run 20 deg off finishes, and its
+    """By default (our call, Dec 8) the sim preview stops nothing: the same run 20 deg off finishes, and its
     log keeps how far off it was."""
     settings, start, prev = off_preview()
     session = tmp_path / "s_dry"
@@ -480,7 +480,7 @@ def test_spread_picks_distinct_rows_from_every_cluster():
 
 
 def test_the_targets_file_holds_the_agreed_split():
-    """configs/pose_targets.toml (P3, the user's choices Dec 8): 10 test targets each its own run, 30 training ones
+    """configs/pose_targets.toml (P3, our choices Dec 8): 10 test targets each its own run, 30 training ones
     five to a run and 45 more appended the same day, disjoint, inside the bounds the policy may reach."""
     from simgap.record import pose_targets as PT
 
@@ -500,7 +500,7 @@ def test_the_targets_file_holds_the_agreed_split():
 
 
 def test_a_group_takes_every_run_of_its_split_but_those_left_out():
-    """The window's "all train" and "all test" (the user's call, Dec 8): test-07 is left out of both groups."""
+    """The window's "all train" and "all test" (our call, Dec 8): test-07 is left out of both groups."""
     from simgap.record import pose_targets as PT
 
     if not PT.OUT.exists():
@@ -559,7 +559,7 @@ def test_the_way_backs_time_is_each_move_at_its_speed_with_its_ramps():
 
 
 def test_a_groups_runs_chain_and_only_the_end_goes_back(tmp_path, checker, monkeypatch):
-    """A group (the user's call, Dec 8): each run starts where the one before ended, with no way back between them; the
+    """A group (our call, Dec 8): each run starts where the one before ended, with no way back between them; the
     arm goes back to the preset once, at the end. The window's timeline plays the chain, then that way back."""
     from robotic_arm.settings import load
 
@@ -619,7 +619,7 @@ def test_more_targets_fill_the_room_the_ones_there_leave():
 
 
 def test_a_groups_load_cap_counts_from_the_preset_not_the_run_before(checker, monkeypatch):
-    """The user's call, Dec 8: a chained run that starts from a light pose may load a motor as much as a run from the
+    """Our call, Dec 8: a chained run that starts from a light pose may load a motor as much as a run from the
     preset may (LOAD_TOLERANCE over the preset's), not only LOAD_TOLERANCE over its own start."""
     from robotic_arm.settings import load
 

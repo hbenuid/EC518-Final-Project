@@ -1,4 +1,4 @@
-"""The recording window (PLAN.md P4, D12): preview a trained policy's run in sim, then run it on the arm, watching the
+"""The recording window (docs/project-log.md P4, D12): preview a trained policy's run in sim, then run it on the arm, watching the
 arm as the encoders, OptiTrack and the sim preview see it, with a STOP; and the session's rest and sync moves. It was
 the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.record.app`) became outdated.
 
@@ -20,14 +20,14 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
   connects, reads where the arm stands, checks the encoders against OptiTrack, previews and checks the run again from
   there, and asks before anything moves. Then the view shows **orange, the arm as OptiTrack sees it; green, the sim
   preview** at the moment of its path the real arm is closest to (it may lag); and, with "encoder arm" ticked, **blue,
-  the arm at its encoder angles**. Blue is hidden by default (the user's call, Dec 8: the encoders follow the sim within
+  the arm at its encoder angles**. Blue is hidden by default (our call, Dec 8: the encoders follow the sim within
   1-2 deg, and no result uses them), but the policy still runs on the encoders. The text gives every joint's angle
-  from each, and how far the arm is from the preview's path. That stops nothing (the user's call, Dec 8: where the sim
+  from each, and how far the arm is from the preview's path. That stops nothing (our call, Dec 8: where the sim
   arm is must not stop a recording run); past 10 deg on a joint, the arm is outside the poses the check covered, and
   the green arm and the text turn red.
 - **STOP** (or Esc) stops every motor (0xF7 to every board). The live guard stops the run too when OptiTrack sees the
   arm within 3 cm of the table or 5 mm of itself, or a joint 20 deg from its encoder, and the run stops when a board
-  goes silent for 0.25 s. **live guard** is unticked by default, so the OptiTrack watch is off unless ticked (the user's call,
+  goes silent for 0.25 s. **live guard** is unticked by default, so the OptiTrack watch is off unless ticked (our call,
   Dec 8, after Motive's misreads stopped two runs); the question before the arm moves says so, and each policy
   trial's meta.json keeps `live_guard`. The silent-board stop and STOP stay.
 - **Run time**: while the policy runs, its time (m:ss.ss of the planned total, the loop's own clock) is written big
@@ -35,13 +35,13 @@ the policy loop's window (`policy_app`) until Dec 8, when E1's window (`simgap.r
 - **Video**: the view during the run is saved to `<session>/videos/<trial>.mp4`, nothing written over the arm, with
   a panel to its right: the run's time big, then the text beside the view.
 - **Groups**: the run list starts with "all train" and "all test" (`P.GROUPS`): every run of that split, one after
-  another, by the policy and method named, each its own trial, chained (the user's call, Dec 8): the first starts at
+  another, by the policy and method named, each its own trial, chained (our call, Dec 8): the first starts at
   the preset, each next where the one before ended, and only the last goes back to the preset. Check checks the
   chain as it will run, each run with a way back to the preset from its end (a group can end after any run), and the
   timeline plays all of it, then the way back; click a row to go to it. Run asks once, after the first run's check
   from where the arm stands, which must be the preset (within `P.PRESET_DEG`), and its encoder check against
   OptiTrack. Before each next run the arm holds at the last target while the run is checked again from there, but the
-  encoders are not checked against OptiTrack again (the user's call, Dec 8; the live guard still watches); a refusal
+  encoders are not checked against OptiTrack again (our call, Dec 8; the live guard still watches); a refusal
   ends the group and brings the arm back to the preset, checked from where it stands (`P.go_back`), unless the
   encoders cannot be trusted. STOP stops the run and the group, the arm where it is; "stop after this run" ends the
   group between runs and brings the arm back. A group skips the runs the session already holds (`P.recorded`:
@@ -79,7 +79,7 @@ REPO = A.REPO
 MONO = A.MONO
 
 
-# The DR policy the user chose on Dec 8, after its video (PLAN.md P2): v4b, deciding 10 times a second.
+# The DR policy we chose on Dec 8, after its video (docs/project-log.md P2): v4b, deciding 10 times a second.
 CHOSEN = Path("runs") / "posedash_v4b_dr_s0" / "model_799.pt"
 SESSION = ("rest", "sync")     # the session's own trials, recorded as the E1 window records them (A.App)
 WHAT = ("policy", *SESSION)
@@ -256,9 +256,9 @@ class RecordingApp(A.App):
         ttk.Checkbutton(top2, text="OptiTrack", variable=self.mocap_on).pack(side="left", padx=4)
         self.dry = tk.BooleanVar(value=self.open_checkpoint is None)
         ttk.Checkbutton(top2, text="dry run (simulated arm)", variable=self.dry).pack(side="left", padx=4)
-        self.show_enc = tk.BooleanVar(value=False)   # the blue encoder arm: hidden by default (the user's call, Dec 8)
+        self.show_enc = tk.BooleanVar(value=False)   # the blue encoder arm: hidden by default (our call, Dec 8)
         ttk.Checkbutton(top2, text="encoder arm", variable=self.show_enc).pack(side="left", padx=4)
-        # The live guard (simgap.record.guard), off unless ticked: the user's call, Dec 8, after Motive's misreads of
+        # The live guard (simgap.record.guard), off unless ticked: our call, Dec 8, after Motive's misreads of
         # the forearm and the gripper stopped two runs of all train with the arm fine.
         self.guard_on = tk.BooleanVar(value=False)
         self.guard_box = ttk.Checkbutton(top2, text="live guard", variable=self.guard_on)
@@ -411,7 +411,7 @@ class RecordingApp(A.App):
 
     def _on_what(self) -> None:
         """Rest and sync are checked as soon as they are picked (seconds). A policy run is not: its Check is optional
-        (the user's call, Dec 8), a preview of the whole run, since Run previews and checks every run again from where
+        (our call, Dec 8), a preview of the whole run, since Run previews and checks every run again from where
         the arm stands before it moves."""
         if self.what.get() in SESSION:
             self.on_check()
@@ -628,7 +628,7 @@ class RecordingApp(A.App):
             return
         method = self.method.get().strip() or "dr"
         session_dir = self.session_dir(dry)
-        # Check is optional (the user's call, Dec 8): every run is previewed and checked again from where the arm
+        # Check is optional (our call, Dec 8): every run is previewed and checked again from where the arm
         # stands before it moves (_one_run). A Check of these very choices that failed still stops Run here.
         minutes = 0.0
         expand = None   # a group run without its Check: the worker lists its runs
@@ -794,7 +794,7 @@ class RecordingApp(A.App):
         leave the arm at their last target, for the next to start from). Returns "recorded" and the run's checked
         plan; or, nothing moved, "refused" (the arm may go back to the preset) or "stay" (it may not: the encoders
         cannot be trusted, or it was never moved). A group's first run starts at the preset, and only it asks. Only
-        it checks the encoders against OptiTrack, too (the user's call, Dec 8: the check between runs stopped the first
+        it checks the encoders against OptiTrack, too (our call, Dec 8: the check between runs stopped the first
         `all train` when Motive misread the forearm by 17 deg); the live guard watches every run."""
         policy, targets = self.policy(job.checkpoint), self.targets(job.targets, job.run)
         read = arm.read_positions(list(safety.ARM_JOINTS), timeout=0.3)

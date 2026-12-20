@@ -3,7 +3,7 @@
 # the commit, and never move a recorded test trial into training.
 #
 # Angles are the arm's own degrees (as the dashboard shows them). Every move keeps the dashboard's saved Min / Max, Speed
-# limit and ramp (acc), the user's call Dec 7 (simgap.robot.arm), and every pose is checked in sim first: the table,
+# limit and ramp (acc), our call Dec 7 (simgap.robot.arm), and every pose is checked in sim first: the table,
 # the arm itself, the torque (simgap.record.safety). The dashboard's ramp (acc 1) is gentle: 78 deg/s^2 at base_yaw,
 # 22 at the shoulder, 21 at the elbow. So the steps wait for each move to end, and the sinusoids are slow ones.
 #
@@ -67,7 +67,7 @@ holds.loaded = { pose = { base_yaw = 0.0, elbow_pitch = 50.0 }, starts_deg = [-1
 sweep_deg = [-40.0, 75.0]
 holds.default = { pose = { base_yaw = 0.0, shoulder_pitch = -80.0 }, starts_deg = [-20.0, 10.0, 40.0] }
 
-# All three driven joints at once (Dec 7, the user's call): data for the 3-DOF reach's delta models, where the joints
+# All three driven joints at once (Dec 7, our call): data for the 3-DOF reach's delta models, where the joints
 # load each other, which the single-joint trials above cannot show. The wrist stays at its preset. Every pose inside
 # `box`, and 10 deg past each side, is checked in sim before a run (simgap.record.safety: the table, the arm itself,
 # the torque), so any path between two poses inside it is safe whatever each joint's timing. Each seed is its own
@@ -87,7 +87,7 @@ hold_s = 1.5           # at rest after the slowest joint arrives
 duration_s = 60.0
 f_hz = [0.02, 0.12]    # the sines' frequencies
 
-# Every joint at once, the wrist's three included (Dec 7, the user's call: one set of hops only, one of wander only,
+# Every joint at once, the wrist's three included (Dec 7, our call: one set of hops only, one of wander only,
 # one of both). As [all], with forearm_roll, wrist_pitch and wrist_roll free in the box too, each at the dashboard's
 # speed (30 deg/s) and ramp. The box is checked in sim first as [all]'s is, but with six joints at every corner and
 # 1500 seeded random poses, 10 deg past each side; the gripper's 11-13 mm from the forearm is measured on the meshes'

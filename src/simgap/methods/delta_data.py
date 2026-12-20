@@ -5,7 +5,7 @@ replay, with OptiTrack's joint angles as the real state.
 
 For each training trial (meta.json split "train"; a test trial is never read, AGENTS.md "Data"):
 - The commands the arm accepted, replayed through the sim's ramp (`simgap.record.replay`): `ctrl`, the servo's target
-  every physics step. This is a_real, what ASAP's delta model adds Δ to. Δ goes after the ramp (the user's call,
+  every physics step. This is a_real, what ASAP's delta model adds Δ to. Δ goes after the ramp (our call,
   Dec 8), where ASAP adds it to the PD target.
 - OptiTrack's joint angles (`simgap.mocap.angles`), its arrival times moved onto the encoders' clock by the session's
   sync moves, read every 10 ms, smoothed and differentiated by a local quadratic fit (SG_HALF either side): q_real and

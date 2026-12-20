@@ -156,7 +156,7 @@ class _Corrector:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Drive the simulated arm by hand in MuJoCo's viewer.")
-    parser.add_argument("--variant", choices=C.VARIANTS, default=C.DEFAULT_VARIANT, help="D1 variant (PLAN.md)")
+    parser.add_argument("--variant", choices=C.VARIANTS, default=C.DEFAULT_VARIANT, help="D1 variant (docs/project-log.md)")
     parser.add_argument("--target", action="store_true", help="add the reach target")
     parser.add_argument("--delta", type=Path, help="a delta model's checkpoint (ArmDeltaAction): drive the arm with it")
     args = parser.parse_args(argv)

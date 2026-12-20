@@ -8,7 +8,7 @@ ArmReachPoseDash10-DR (`tasks.pose_dash_env`) with two changes, both in the arm'
 - The servo's target is the ramp's plus Δ = DELTA_SCALE * clip(π_Δ(s, a), -1, 1), the delta model's mean action, worked
   out every POLICY_DT from what it saw in the DeltaAction env (`delta.ClipArm`): the corrected joints' angles, speeds
   and servo targets, and its own last action. wrist_roll gets none.
-- The policy observes what the arm's encoders would read (the user's call, Dec 8): each joint's angle minus its Δ, and
+- The policy observes what the arm's encoders would read (our call, Dec 8): each joint's angle minus its Δ, and
   the tip-to-target vector and rotation from those angles, as the live loop works them out on the arm from the
   encoders (`simgap.record.policy`). On the arm, the policy sees only the encoders, and OptiTrack puts the shoulder and
   elbow about 5.5 degrees from them, a gap the encoders cannot see. A policy that observed the sim's own angles would

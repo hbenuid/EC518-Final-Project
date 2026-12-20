@@ -3,6 +3,7 @@
 # goes to simgap.sim.train, which hands off to Playground 1.0.1's RSL-RL trainer (its flags work unchanged):
 #   qsub scc/train.qsub --env=ArmReach3 --logdir=runs/reach3_dr_s0 --seed=0 --overrides='{"nworld": 4096}'
 # Output: logs/train.<jobid>.out, and the run in --logdir (checkpoints, metrics).
+# -P: the course's SCC project; put yours here (docs/scc.md).
 #$ -P rlvn
 #$ -N simgap_ppo
 #$ -pe omp 8

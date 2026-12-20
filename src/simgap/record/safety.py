@@ -1,13 +1,13 @@
 """Every pose a run will put the real arm in, checked in sim before anything moves.
 
-The user's rules (Dec 7): the arm never hits itself or the table, and never passes the limits, speed or ramp saved on
+Our rules (Dec 7): the arm never hits itself or the table, and never passes the limits, speed or ramp saved on
 robotic-arm's dashboard. A run is a **route**: from where the arm stands, moves into position (one joint at a time)
 and trials (one joint stepping or streaming), then back to where it started. `route()`
 lays it out in the order the recorder runs it, and `Checker` checks every pose along it, every STEP_DEG:
 
 - inside the dashboard's saved Min / Max (robotic_arm also checks every move against them)
 - on a trial, the driven joints inside the URDF's range too, so the sim can replay them (E1's q_sim). Not the
-  wrist's: wrist_roll's 0 is URDF 178.9, past the URDF's +-166 placeholder (PLAN.md R5); the replay lifts the
+  wrist's: wrist_roll's 0 is URDF 178.9, past the URDF's +-166 placeholder (docs/project-log.md R5); the replay lifts the
   ranges.
 - the arm holds itself: each motor's gravity load within HOLD_MARGIN (80 %) of its torque cap. On a move into position,
   within what it held where the run started (plus 1 %), if that was more: the preset needs 82 % of the shoulder's.

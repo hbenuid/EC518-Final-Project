@@ -1,6 +1,6 @@
 # Motion caps this repo sets itself. Since Dec 7 that is only the gripper's.
 #
-# The arm's joints move under robotic-arm's dashboard settings, on the real arm and in the sim alike (the user's call,
+# The arm's joints move under robotic-arm's dashboard settings, on the real arm and in the sim alike (our call,
 # Dec 7: "no joint should move faster than the speeds saved in dashboard", "ramps should be exactly from the dashboard
 # as well"): each joint's saved Min / Max, normal speed and board ramp (`acc`), in robotic-arm's
 # software/control/src/robotic_arm/arm_settings.json at the pinned commit.

@@ -39,7 +39,7 @@ from simgap.analysis import e2_scores as E
 from simgap.record import recorder
 
 REPO = Path(__file__).resolve().parents[3]
-DELTA = Path("runs/delta_v1_s2/model_999.pt")   # the user's pick, Dec 9 (PLAN.md P6)
+DELTA = Path("runs/delta_v1_s2/model_999.pt")   # our pick, Dec 9 (docs/project-log.md P6)
 SIM_WORLDS = 128
 FULL_ROUND = 6   # a round of fewer runs (Lab 2's first DR round, cut by the power after 3) gets no round median
 

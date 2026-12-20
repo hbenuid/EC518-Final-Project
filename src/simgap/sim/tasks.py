@@ -468,7 +468,7 @@ POSE_REWARD = "symmetric"
 # 19 % take over 4 s (the wrist's rolls span 332 deg), so ArmReach3's 2-4 s left many targets out of reach. [DESIGN]
 POSE_RESAMPLE = (4.0, 7.0)
 
-# ArmReachPoseDash: the pose reach under the real arm's rules (PLAN.md D10, P2), the policy that runs on the arm.
+# ArmReachPoseDash: the pose reach under the real arm's rules (docs/project-log.md D10, P2), the policy that runs on the arm.
 # - Every joint inside the dashboard's saved Min / Max, as well as the URDF's range. The real arm's preset lies past
 #   the URDF's placeholder range on two joints (the shoulder at URDF -134.4 against -120, wrist_roll at 178.9 against
 #   +-166), so those take the dashboard's range in place of the URDF's, in the sim's model too. [DESIGN]
@@ -698,7 +698,7 @@ def pose_dash_env(
     start_share: float = DASH_START_SHARE, policy_dt: float = C.POLICY_DT, still_weight: float = STILL_WEIGHT,
     still_sigma: tuple[float, float] = (REACH_SIGMA[1], ORIENT_SIGMA[1]),
 ) -> config.Environment:
-    """`pose_env` under the real arm's rules (PLAN.md P2), for the policy that runs on the arm.
+    """`pose_env` under the real arm's rules (docs/project-log.md P2), for the policy that runs on the arm.
 
     The same observation as `pose_env`, but the action is each joint's speed (`components.VelocityTargets`), not its
     target. What else changes (the DASH_ constants): targets within `dash_bounds`, DASH_WIDEN joints on the

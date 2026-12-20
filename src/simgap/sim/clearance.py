@@ -1,10 +1,10 @@
 """How close the arm's parts come to the table and to each other, measured on the CAD's meshes (the URDF's).
 
-The arm never hits the table or itself (the user's rule, Dec 7), so every pose a run on the real arm will pass through
+The arm never hits the table or itself (our rule, Dec 7), so every pose a run on the real arm will pass through
 is measured here before anything moves (`simgap.record.safety`):
 
 - **The table**: the lowest vertex of each link's mesh, above the table top. base_link's frame is on the base's
-  bottom face, so the table top is z = 0 (docs/hardware.md). base_link and shoulder_link are left out: one is the
+  bottom face, so the table top is z = 0 (docs/platform/hardware.md). base_link and shoulder_link are left out: one is the
   base, the other turns on it about the vertical axis, so its lowest point stays 7.6 cm up whatever the arm does.
 - **Itself**: the gap between two links, measured by MuJoCo's `mj_geomDistance` between their convex hulls. A hull
   wraps its link like shrink-wrap, so it reads every gap short: the real gap is at least as wide. Only pairs that the
