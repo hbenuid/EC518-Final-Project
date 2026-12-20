@@ -1,9 +1,25 @@
 # PLAN
 
-The live plan: status, re-dated milestones, tasks, open decisions, risks. Tick boxes as tasks finish. When a date
-moves, change it here and say why in the commit.
+The plan as the project ended: status, re-dated milestones, tasks, decisions, risks. The course finished Dec 17, when
+the report was submitted. What follows the summary below is kept as the record of how the project ran. Nothing in it
+is still to do.
 
-## Status (Dec 8)
+## Finished (Dec 17)
+
+- **Delivered:** the presentation on Dec 9 ([`docs/presentation.pdf`](docs/presentation.pdf)) and the report on
+  Dec 17 ([`docs/report.pdf`](docs/report.pdf), built from `report/`), sent by email with a zip of the code and the
+  Drive link to the data (P10).
+- **Done:** P1–P10, and milestones 1–5, 7 and 8. Milestone 6, reality shaping, was dropped Dec 8 (D11). P9 left two
+  things out (the user's call, Dec 16): orientation is not scored, and the Dec 7 charts are not re-made.
+- **Result** (the report; `docs/experiments.md` E2): on held-out pose targets, scored by OptiTrack, the nominal
+  policy fine-tuned with the delta model settles 42 mm from its targets, against 60 mm for the nominal policy (closer
+  on 6 of 7 targets, p = 0.047) and 63 mm for DR (7 of 7, p = 0.016). DR fine-tuned with it (M3), as ASAP does, beat
+  DR on 6 of 8 targets, 51 against 68 mm, not significantly (p = 0.20).
+- **Kept:** every recorded session (`data/`) and every trained run (`runs/`) on the user's Mac, the recordings also
+  on Google Drive (D2). The training ran on SCC, and its folder there was left as it was.
+- **Open boxes below** are all in the Nov 17 weeks, which the P tasks superseded. None is pending.
+
+## Status on Dec 8 (kept as a record)
 
 - **Deadlines** (the user, Dec 5): the presentation is **Wed Dec 9** and the report is due **Thu Dec 17**. Both
   replace the Dec 10 of the Nov 17 plan.
@@ -58,17 +74,17 @@ moves, change it here and say why in the commit.
 |---|---|---|---|---|
 | 1 | Policies trained in MuJoCo Playground | Oct 31 | done Nov 17–18; **retrained under D10 Dec 8** (P2) | the arm scene, actuator model |
 | 2 | OptiTrack and encoder logging on one clock | Nov 4 | done Dec 7, **sync move Dec 8** (P5) | CAN layer, markers |
-| 3 | Baseline gap measured | Nov 11 | first numbers Dec 7 (every-joint hops); with the policy runs, **Dec 14** (P9) | 1, 2 |
-| 4 | Domain-randomized policy tested on the arm | Nov 18 | **Dec 8** (P5), shown Dec 9 | P1–P4 |
-| 5 | Delta action model (OptiTrack) fitted, DR fine-tuned with it | Nov 25 | **Dec 12** (P6, P7) | 4 |
+| 3 | Baseline gap measured | Nov 11 | first numbers Dec 7 (every-joint hops); with the policy runs, done Dec 16 (P9) | 1, 2 |
+| 4 | Domain-randomized policy tested on the arm | Nov 18 | done Dec 8 (P5), shown Dec 9 | P1–P4 |
+| 5 | Delta action model (OptiTrack) fitted, DR fine-tuned with it | Nov 25 | done Dec 9 (P6, P7) | 4 |
 | 6 | Reality-shaping joint controllers tested | Dec 2 | **dropped Dec 8** | |
-| 7 | Full comparison on the arm, and analysis | Dec 6 | **Dec 14** (P8, P9) | 5 |
-| 8 | Presentation; final report | Dec 10 | presentation **Dec 9**; report **Dec 17** (P10) | 4; 7 |
+| 7 | Full comparison on the arm, and analysis | Dec 6 | done: Lab 2 Dec 9 (P8), the analysis Dec 16 (P9) | 5 |
+| 8 | Presentation; final report | Dec 10 | done: presentation Dec 9; report submitted Dec 17 (P10) | 4; 7 |
 
 ## Tasks
 
-Owners are TBD (D4). **S** = sim, **R** = robot, **O** = OptiTrack, **M** = methods, **A** = analysis/report. A task
-lists what it blocks.
+The report's Appendix A says who did what (D4). **S** = sim, **R** = robot, **O** = OptiTrack, **M** = methods,
+**A** = analysis/report. A task lists what it blocks.
 
 ### The final plan: Dec 8–17 (decided Dec 8)
 
@@ -199,7 +215,7 @@ Today, Dec 8, for the presentation:
       **Milestone 4.** The presentation shows it Dec 9.
 
 After the presentation:
-- [ ] P6 The delta action model fitted on P5's training runs, on OptiTrack's angles (M3) (`docs/methods.md`). The
+- [x] P6 The delta action model fitted on P5's training runs, on OptiTrack's angles (M3) (`docs/methods.md`). The
       encoder-angle fit (M2) was dropped Dec 8 (D11). Use the `DeltaAction` env with PPO. The fallback is [3]'s one-step fit.
       ASAP needed about 100 clips for 4 joints; P5 records 75 training targets twice, 150 clips for 6. If that is still
       too little, fit Δ on the joints with the largest gap (the shoulder and elbow).
@@ -215,8 +231,8 @@ After the presentation:
       2.10–2.44°). These are the runs Δ was fitted on; none were held out. **The user picked seed 2**
       (`runs/delta_v1_s2/model_999.pt`, lowest on all three numbers, by 0.05° or less). `simgap.analysis.delta_video`
       films a run with both sims as ghosts over the real arm.
-- [ ] P7 DR fine-tuned in sim with the frozen Δ, resuming from P2's DR policy (`posedash_v4b_dr_s0`). **Milestone 5**
-      (Dec 12).
+- [x] P7 DR fine-tuned in sim with the frozen Δ, resuming from P2's DR policy (`posedash_v4b_dr_s0`). **Milestone 5**
+      (Dec 12; done Dec 9).
       Dec 9, the user's call: the nominal policy is fine-tuned with Δ too (`posedash_v4b_s2`, in
       `ArmReachPoseDash10-Delta`), beside DR (`ArmReachPoseDash10-DR-Delta`); M0 and M1 stay as they are. Both with
       seed 2's Δ, 400 iterations from the picks' `model_799.pt` (the critic starts afresh), 3 seeds each on SCC:
@@ -271,7 +287,7 @@ After the presentation:
       beats M1 on 6 of 8 (51 vs 68, p = 0.20, not significant). M0 repeats within a few mm per target across rounds.
       OptiTrack loses the tip at test-06 in most runs. `simgap.analysis.e2_scores` recomputes all of it from raw;
       the results and what they show are in `docs/experiments.md` E2. Orientation is not scored yet (P9).
-- [ ] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
+- [x] P9 `simgap.analysis`: every table and figure from raw data and named runs, by one script. It produces the final
       tip position and orientation errors, per-joint tracking against the sim preview, and E1's gap split.
       **Milestone 7** (Dec 14). Re-make the Dec 7 charts here too: the script that drew them
       (`trial_charts`, branch `analysis/every-joint-figures`) was never committed, and only its PNGs survive in
@@ -279,8 +295,8 @@ After the presentation:
       Dec 16, for the report (the user's call: the gap split, not orientation): `simgap.analysis.report` makes every
       figure and table the report cites, into `report/figures/` and `report/generated/`: the gap split on Lab 1's
       training runs (`docs/experiments.md` E1), the delta model's replays, E2 per round, in sim, and target by target.
-      Orientation is not scored, and the Dec 7 charts are not re-made.
-- [ ] P10 Report (`report/`): sections filled, `\todo{}`s gone, figures from P9. **Milestone 8** (Dec 17).
+      Orientation is not scored, and the Dec 7 charts are not re-made. Done Dec 16, to that scope.
+- [x] P10 Report (`report/`): sections filled, `\todo{}`s gone, figures from P9. **Milestone 8** (Dec 17).
       Dec 16: drafted in full, 8 pages with references (the user's length), every section by Claude for the user and
       Thanu to edit; builds with `make` in `report/`.
       Dec 16, against the course rubric (the user pasted it): the method's equations and a table of the differences from
@@ -288,6 +304,10 @@ After the presentation:
       future-work section, and an appendix for the work distribution, whose names are `\todo{}`s for the user and Thanu.
       Body 8 pages, appendix and references on page 9. Submission (Dec 17, 11:59 PM, by email): the PDF, a zip of the
       code, and the Drive link to the data.
+      Done Dec 17: submitted. The report was edited outside the repo for submission, and PR #51 (Dec 18) brought the
+      edits back: the names in Appendix A, the lab photos (Fig. 3, Appendix B), periods for the semicolons that
+      joined two sentences, and Fig. 7 cited. `report/` builds the submitted text, 9 pages, and `docs/report.pdf` is
+      that build.
 
 ### Week 1: Nov 17–22
 
@@ -504,12 +524,15 @@ After the presentation:
 
 ## Open decisions
 
+None is open any more: the project ended Dec 17. D2 and D4 were settled in practice, as their rows say. D7 and D8 were
+never needed: the CANable kept slcan, and the pose reach held the gripper still.
+
 | # | decision | default / recommendation | decide by |
 |---|---|---|---|
 | D1 | What is mounted past the elbow during experiments, and what moves | **Decided Nov 17: the full arm. Revised Nov 17 (the user's call): the wrist is no longer locked.** Every joint is drivable, the wrist and gripper included, for training and experiments: the `all` variant in `scene.py`. Consequences: the shoulder (6.81 N·m with the 48 mm motor at 0.59 N·m, which needs the MKS current at 2000 mA) holds the worst pose (6.48 N·m, 6.52 with the wrist anywhere) with no headroom, so the arm may only go where `actuator.holdable` allows 20 % headroom: 68 % of the shoulder × elbow range with the wrist at 0, about 64 % whatever the wrist does (`free=WRIST`), ruling out mostly forward lean with the elbow raised (`docs/sim.md`); the safe box and the reach targets sit inside it. The S3 envs still build on `full`, which welds the wrist, until S6; while a real run uses them, its wrist is held still by its powered motors. The truncated arm (2.6 N·m peak, with its 50 g tip plate) stays buildable for comparison. | ~~Nov 20~~ done |
-| D2 | Where the shared raw data lives | SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder | first recording (R3) |
+| D2 | Where the shared raw data lives | Recommended: SCC `/projectnb/rlvn/students/bhsu25/EC518-Final-Project/data` as the master (fine-tuning reads it there), plus a synced copy for whichever partner lacks SCC access to that folder. **Settled in practice: Google Drive.** Lab 1's and Lab 2's sessions went to the user's Drive on Dec 9 (the folder `EC518-data-2026-12-09` and a zip of it), and an archive, `EC518-Robot-Learning-data.tar.zst`, followed on Dec 19. The originals stay in `data/` on the user's Mac. | ~~first recording (R3)~~ done |
 | D3 | Final report and presentation requirements: length, format, presentation date and length | **Dates known Dec 5:** the presentation is Dec 9 and the report is due Dec 17. Length and format still come from Blackboard or the instructors. The report skeleton assumes IEEEtran like the proposal. | ~~Nov 20~~ dates done |
-| D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. | Nov 18 |
+| D4 | Who owns which track | e.g. one on **S + M** (sim, policies, delta model), one on **R + O** (robot, logging, OptiTrack). A (analysis/report) is shared. **Settled in practice:** the report's Appendix A says who did each task. | ~~Nov 18~~ done |
 | D5 | OptiTrack session dates | **Decided Dec 5: no booking.** OptiTrack is available on demand, so sessions are short and many: Lab 1 on Dec 8 (P5) and Lab 2 after the fine-tuning (P8). | ~~Nov 19~~ done |
 | D6 | Where the marker-mount CAD lives | **Decided Dec 6: no mount CAD.** The balls are glued straight onto the links, so they are part of the arm: their spots live in robotic-arm, `cad/robot/markers.json` beside the URDF, which its dashboard's Twin draws, and this repo reads it through the submodule. This repo keeps only the Motive side: the body names and topics in `configs/mocap.toml`. Replaces the proposal to keep mount CAD here under `hardware/marker_mounts/`. | ~~O1~~ done |
 | D7 | CANable firmware: keep slcan, or flash candleLight | **candleLight**: SocketCAN `can0`, kernel timestamps on the same clock as OptiTrack's, better under load (`docs/hardware.md`). Cost: the reflash only. Since R0 the package takes the interface as a parameter, and its launcher skips the serial-port search under `--interface socketcan`. It's reversible. Try slcan first if flashing is a hassle, and switch if E0's timing or rate falls short. | R1 |
