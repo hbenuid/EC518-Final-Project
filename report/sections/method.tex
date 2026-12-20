@@ -40,7 +40,7 @@ The simulated arm is built in code from the URDF that the arm's CAD repository g
 reaches the simulator through one pinned commit. It runs in MuJoCo~\cite{todorov2012mujoco} 4.0.1 and MuJoCo Warp
 under MuJoCo Playground~\cite{zakka2025playground} 1.0.1, whose PyTorch rewrite trains with RSL-RL's
 PPO~\cite{schulman2017ppo,rudin2022walk}. Physics steps every 2~ms. Collisions are off (contact between neighboring
-link meshes made the arm drift); the pre-run check keeps parts apart instead.
+link meshes made the arm drift). The pre-run check keeps parts apart instead.
 
 Each joint is a position servo after the reference model of actuator reality shaping~\cite{yamamori2026shaping},
 \begin{equation}
@@ -50,7 +50,7 @@ I\ddot\theta = K_p (r - \theta) + D (\dot r - \dot\theta) + \tau_\mathrm{load}, 
 where $\bar\theta$ is the commanded target and $r$ the target after the driver's trapezoidal ramp, which the simulator
 applies with the same speed and acceleration the real driver gets. Modeling the ramp matters: without it, each new
 target was a step that saturated the torque cap and overshot by up to twice the move. That model's gain, $K_p = 30$~N\,m/rad,
-would let the shoulder droop about 10$^\circ$ under gravity, while a closed-loop stepper holds its position; we chose
+would let the shoulder droop about 10$^\circ$ under gravity, while a closed-loop stepper holds its position. We chose
 $K_p$ per joint for at most 0.5$^\circ$ of droop (300, 700 and 300~N\,m/rad for the first three joints, 30, 30 and
 2 for the wrist) and $D$ for critical damping. Damping acts on the error's rate, $\dot r - \dot\theta$, so that a joint
 does not trail its ramp. Each joint's torque cap is set from its motor's rating and reduction (6.8~N\,m at the
@@ -61,10 +61,10 @@ shoulder), not taken from the URDF's placeholder.
 The policy moves the gripper's tip to a target position and orientation and holds it there. Targets come from a bank
 of 2048 poses that pass the same checks as a real run: inside the dashboard's joint limits, every part 5~cm above the
 table and 1~cm from the others, and every motor with 20\,\% of its torque to spare. A target holds for 10--14~s, enough
-for the slowest move at the dashboard's speeds; episodes last 30~s, and half of them start at the arm's parking pose.
+for the slowest move at the dashboard's speeds. Episodes last 30~s, and half of them start at the arm's parking pose.
 
 The observation (36 numbers) holds the six joint angles and speeds, the vector from tip to target, the target's position
-and orientation, the rotation still to go, and the last action; orientations are given as two columns of the rotation
+and orientation, the rotation still to go, and the last action. Orientations are given as two columns of the rotation
 matrix, which is continuous. With $d$ the tip's distance from the target and $\phi$ the angle of the rotation between
 them, the reward per step is
 \begin{multline}
@@ -104,7 +104,7 @@ each and, before any real run, picked the best of each in simulation: nominal se
 \subsection{Domain Randomization}
 \label{sec:dr}
 The randomized policy (M1) trains in worlds redrawn every episode (Table~\ref{tab:dr}), centered on the CAD's masses and
-the nominal actuator. Backlash has no model in MuJoCo; a dead band on the target the ramp follows stands in for it.
+the nominal actuator. Backlash has no model in MuJoCo. A dead band on the target the ramp follows stands in for it.
 Friction and damping are scaled down for the wrist joints by their torque caps.
 
 \begin{table}[t]
@@ -156,11 +156,10 @@ R_\Delta = \sum_{\sigma \in \{8^\circ, 3^\circ, 1^\circ\}} \kappa_\sigma\big(\th
 \label{eq:delta-reward}
 \end{multline}
 where $\kappa_\sigma(e) = \frac{1}{|V|}\sum_{j \in V} e^{-e_j^2/\sigma^2}$ averages over the joints $V$ OptiTrack saw at
-that moment and $a$ is $\pi_\Delta$'s action before scaling. The third term is ASAP's penalty on the size of $\Delta$;
-the fourth, ours, keeps $\Delta$ from jittering, which would shake the task policy trained with it. The actor and critic
-are ASAP's MLPs of 512, 256 and 128 ELU units; PPO trains them in 4096 worlds for 1000 iterations, five minutes on one
+that moment and $a$ is $\pi_\Delta$'s action before scaling. The third term is ASAP's penalty on the size of $\Delta$. The fourth, ours, keeps $\Delta$ from jittering, which would shake the task policy trained with it. The actor and critic
+are ASAP's MLPs of 512, 256 and 128 ELU units. PPO trains them in 4096 worlds for 1000 iterations, five minutes on one
 GPU. Three seeds
-ended within 0.05$^\circ$ of each other; we kept seed 2.
+ended within 0.05$^\circ$ of each other, and we kept seed 2.
 
 $\Delta$ corrects five joints, not six. During Lab 1, wrist roll's belt drive slipped: OptiTrack saw the gripper turn
 63--96\,\% of the motor's motion in the first five runs and not at all after them. Wrist roll is left out of $\Delta$
@@ -209,7 +208,7 @@ code & IsaacGym & ours, MuJoCo Playground \\
 \end{tabular}
 \end{table}
 
-ASAP's released code is built on its humanoid infrastructure in IsaacGym; its MuJoCo backend is referenced but missing,
+ASAP's released code is built on its humanoid infrastructure in IsaacGym. Its MuJoCo backend is referenced but missing,
 and the script that turns real logs into its motion files was not released. We therefore reimplemented the method's
 core: the clip data from our recordings, the delta-action environment and the fine-tuning environment, in MuJoCo
 Playground with RSL-RL's PPO. Two inconsistencies we found in ASAP's code are avoided: its penalty on $\Delta$'s size
