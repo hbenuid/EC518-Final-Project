@@ -1,5 +1,7 @@
 # Closing the Sim-to-Real Gap with a Learned Delta Action Model
 
+[![CI](https://github.com/hbenuid/sim2real-delta-action/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hbenuid/sim2real-delta-action/actions/workflows/ci.yml)
+
 <p align="center">
   <img src="docs/media/four_policies.gif" width="800"
        alt="Four reaching policies on the same held-out target, replayed from motion capture">
