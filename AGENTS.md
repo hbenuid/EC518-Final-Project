@@ -5,8 +5,9 @@ methods on the low-cost 3D-printed arm from robotic-arm and compares them with d
 - ASAP's delta action model, fitted on OptiTrack data (the encoder-fitted one dropped Dec 8: `PLAN.md` D11)
 - actuator reality shaping, dropped Dec 8 for time (`PLAN.md` D11)
 
-The proposal is `docs/proposal.pdf`. **The live plan is `PLAN.md`**: milestones, tasks, open decisions, risks. Read it
-before starting work, and tick its boxes as tasks finish.
+The proposal is `docs/proposal.pdf` and the final report `docs/report.pdf`. The course ended Dec 17, when the report
+was submitted. **`PLAN.md`** records how the project ran and where it ended: milestones, tasks, decisions, risks. Read
+it before starting work, and tick its boxes as tasks finish.
 
 This file holds the working rules. Claude Code reads it, and the rules hold for people too. It is named `AGENTS.md`
 and there is no `CLAUDE.md`, as in robotic-arm. Never add a `CLAUDE.md` or `CLAUDE.local.md`, or this file stops
