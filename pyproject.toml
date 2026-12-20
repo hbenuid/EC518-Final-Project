@@ -1,7 +1,9 @@
 [project]
 name = "simgap"
 version = "0.1.0"
-description = "EC518 final project: closing the sim-to-real gap on a low-cost 3D-printed arm"
+description = "Closing the sim-to-real gap with a learned delta action model (BU EC518 final project)"
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 # Playground 1.0.1 needs >=3.12,<3.14; reaf-sim <3.15. One minor version for every machine (.python-version).
 requires-python = ">=3.13,<3.14"
@@ -25,7 +27,7 @@ sim = [
 ]
 cpu = ["torch==2.13.0", "torchvision==0.28.0"]    # the desktop (AMD GPU, no CUDA): CPU wheels, no NVIDIA libraries
 cuda = ["torch==2.13.0", "torchvision==0.28.0"]   # SCC: CUDA 13.0 wheels (driver 610.57.04 checked, docs/scc.md)
-# The real arm: robotic-arm's driver package (robotic_arm, from the submodule; PLAN.md D9) over python-can and the
+# The real arm: robotic-arm's driver package (robotic_arm, from the submodule; docs/project-log.md D9) over python-can and the
 # CANable, serial-port detection, OptiTrack NatNet.
 robot = [
     "python-can>=4.6.1",
