@@ -451,7 +451,7 @@ def pipeline():
             a.fill.fore_color.rgb = RGBColor(0x99, 0x99, 0x99)
             a.line.fill.background()
             a.shadow.inherit = False
-    # the user, 17:03: the reach policy is only a test task, chosen because it is easy to assess
+    # our call, 17:03: the reach policy is only a test task, chosen because it is easy to assess
     textbox(s, 0.34, y + h + 0.2, 7.8, 0.45,
             [("Why reaching: ", dict(bold=True, size=16, space_after=0))], size=16)
     tb = s.shapes[-1].text_frame.paragraphs[0]
@@ -463,7 +463,7 @@ def pipeline():
 
 
 def arm_photos():
-    """The arm up close (the user's photos, Dec 7): what the encoders cannot see, and what OptiTrack tracks."""
+    """The arm up close (our photos, Dec 7): what the encoders cannot see, and what OptiTrack tracks."""
     s = new_slide("Our 3D-printed arm, up close")
     photos = [("arm_photo_1.jpg", "Belt drives"),
               ("arm_photo_2.jpg", "Stepper motors"),
@@ -503,7 +503,7 @@ def delta_model():
 
 
 def results_merged():
-    """Results, like the Overview and Approaches slides (the user, 16:58): the title answers the Overview's question;
+    """Results, like the Overview and Approaches slides (our call, 16:58): the title answers the Overview's question;
     the settled chart (its own title cropped off) beside three big-number cards. Replaces the tiles slide and the
     separate chart slide. Built on Thanu's 'Results' slide, orig[15]."""
     s = orig[15]
@@ -526,7 +526,7 @@ def results_merged():
 
 
 def before_after():
-    """The real arm on one target, test-09, without and with Δ, side by side (the user, 17:14). Without: Lab 1
+    """The real arm on one target, test-09, without and with Δ, side by side (our call, 17:14). Without: Lab 1
     (2026-12-08_e2, nominal r1), settled 66.7 mm by OptiTrack. With: Lab 2 (2026-12-09_e2c, nominal_delta r2),
     38.3 mm. Both from `simgap.analysis.e2_scores`; the GIFs are cut from the synced phone videos."""
     s = new_slide("Same target on the real arm: without vs with Δ")
@@ -596,7 +596,7 @@ def backup_divider():
 
 def optitrack_video():
     """Backup "Data Collection using Optitrack" (Google deck slide 8): Kai's lab video in place of its still, which was
-    the video's first frame and stays as the poster. The user's download is HEVC; media/optitrack_collection_h264.mp4
+    the video's first frame and stays as the poster. The deck's download is HEVC; media/optitrack_collection_h264.mp4
     is an H.264 copy (crf 22, sound kept) that PowerPoint plays on any machine. Not a GIF: the whole clip at 960 px and
     10 fps is 105 MB (handheld, so every pixel changes each frame)."""
     from io import BytesIO
@@ -691,7 +691,7 @@ for s, text in zip(main, NOTES, strict=True):
 
 every = main + backup
 assert len({id(s) for s in every}) == len(every) == len(prs.slides), (len(every), len(prs.slides))
-# The user, Dec 9 16:50: "delete all the extra backup slides". The deck is the talk only; Thanu's originals stay in the
+# Dec 9 16:50, our call: "delete all the extra backup slides". The deck is the talk only; Thanu's originals stay in the
 # Google deck. The backup slides are still built above (so their functions keep working) and dropped here.
 order = main
 lst = prs.slides._sldIdLst

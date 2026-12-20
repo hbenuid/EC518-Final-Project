@@ -1,10 +1,10 @@
-"""P3: the pose reach's targets on the real arm, split into training and test (PLAN.md P3, docs/experiments.md E2).
+"""P3: the pose reach's targets on the real arm, split into training and test (docs/project-log.md P3, docs/experiments.md E2).
 
     uv run python -m simgap.record.pose_targets          # writes configs/pose_targets.toml
     uv run python -m simgap.record.pose_targets --more 45 --seed 2 \
         --check-with runs/posedash_v4b_dr_s0/model_799.pt     # appends 45 training targets to it
 
-The user's choices (Dec 8):
+Our choices (Dec 8):
 - **10 test targets and 30 training targets**, disjoint. The delta models (M2, M3) fit only on the training runs;
   every method is scored only on the test targets.
 - **Spread over the whole safe range.** Candidates are fresh draws of ArmReachPoseDash's own target rule
@@ -17,7 +17,7 @@ The user's choices (Dec 8):
   every method is scored from the same start. The training targets go PER_RUN to a run (`train-1` ...), in a seeded
   random order, so the arm makes varied moves for the delta models.
 
-- **More training targets** (the user's call, Dec 8, before any run on the arm): `--more N` appends N training targets
+- **More training targets** (our call, Dec 8, before any run on the arm): `--more N` appends N training targets
   to the file, leaving every target in it as it is, so two rounds of "all train" give the delta model about 150
   clips (ASAP's ~100 for 4 joints, scaled to 6). They are fresh draws (another seed) under the same rules, none
   within MIN_GAP of a test target, picked where the training targets already there leave the space empty (k-means
@@ -223,7 +223,7 @@ def append(targets: list[P.Target], stats: dict, path: Path = OUT) -> None:
     runs = sorted({t.run for t in targets}, key=lambda r: int(r.split("-")[1]))
     check = f" --check-with {stats['checked_with']}" if stats.get("checked_with") else ""
     head = (f"{len(targets)} more training targets ({runs[0]} to {runs[-1]}), appended Dec 8 before any run on the "
-            "arm (the user's call, so two rounds of all train give the delta model about 150 clips), by `uv run "
+            "arm (our call, so two rounds of all train give the delta model about 150 clips), by `uv run "
             f"python -m simgap.record.pose_targets --more {len(targets)} --seed {stats['seed']}{check}`: fresh draws, "
             "clear "
             f"with 10 deg slack ({stats['clear_with_slack']} of {stats['candidates']}), every one at least "
@@ -256,7 +256,7 @@ def write(targets: list[P.Target], stats: dict, path: Path = OUT, seed: int = SE
 
     settings = load()
     lines = [
-        "# P3: the pose reach's targets on the real arm (PLAN.md P3, docs/experiments.md E2), split before any policy",
+        "# P3: the pose reach's targets on the real arm (docs/project-log.md P3, docs/experiments.md E2), split before any policy",
         f"# run is recorded. Written by `uv run python -m simgap.record.pose_targets` (seed {seed}); never by hand, and",
         "# never regenerated once a run has used it. Each target is a pose of the policy's joints in URDF radians",
         "# (base_yaw, shoulder_pitch, elbow_pitch, forearm_roll, wrist_pitch, wrist_roll); its tip pose is computed from",

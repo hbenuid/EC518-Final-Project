@@ -50,7 +50,7 @@ def test_a_joint_without_saved_limits_cannot_move():
 
 def test_session_is_the_dashboards_limits_speed_and_ramp():
     """Every move at the saved normal speed (never the faster Speed limit) down to a whole motor RPM, with the saved
-    ramp, inside the saved Min / Max (the user's call, Dec 7)."""
+    ramp, inside the saved Min / Max (our call, Dec 7)."""
     with robot.connect(dry_run=True) as arm:
         for joint in DRIVEN:
             s = robot.session(joint, arm)
@@ -460,7 +460,7 @@ def test_trial_video_keeps_real_time_and_takes_its_name_when_saved(tmp_path):
 
 
 def test_the_video_leaves_the_view_uncovered_and_the_run_clock_reads_hundredths():
-    """The text and the run's time go on a panel beside the view, never over the arm (the user's call, Dec 8), and the
+    """The text and the run's time go on a panel beside the view, never over the arm (our call, Dec 8), and the
     run's time reads to 0.01 s."""
     pytest.importorskip("tkinter")
     from simgap.record.app import PANEL_W, _clock, compose
@@ -478,7 +478,7 @@ def test_the_video_leaves_the_view_uncovered_and_the_run_clock_reads_hundredths(
 
 def test_a_recorded_run_replays_in_sim_from_its_files_alone(tmp_path):
     """Record a short route on simulated boards, then rebuild it in sim from session.json and the recorded files only
-    (the user's requirement, Dec 7): every joint, the held ones too, follows its record within the sim's own lag. The
+    (our requirement, Dec 7): every joint, the held ones too, follows its record within the sim's own lag. The
     run starts at the preset, the shoulder past the URDF's range, and holds the shoulder at -20, just inside it: a
     short move each way (at -80 the moves took 13 s)."""
     pytest.importorskip("mujoco")
@@ -711,7 +711,7 @@ def test_sessions_go_to_the_main_checkouts_data_folder():
 
 
 def test_the_windows_never_pick_a_registration_labelled_old(tmp_path, monkeypatch):
-    """runs/mocap/*_old predate the arm's current balls (the user's call, Dec 8): until a new one is made, none."""
+    """runs/mocap/*_old predate the arm's current balls (our call, Dec 8): until a new one is made, none."""
     import os
 
     from simgap.mocap import view as V

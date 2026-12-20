@@ -1,4 +1,4 @@
-"""The live policy loop (PLAN.md P4, D12): a trained ArmReachPoseDash policy drives the real arm.
+"""The live policy loop (docs/project-log.md P4, D12): a trained ArmReachPoseDash policy drives the real arm.
 
 The recording window for it (`simgap.record.window`) is the usual way: it shows the arm as the encoders, OptiTrack
 and the sim preview see it, with a STOP. These are the same steps from a terminal:
@@ -22,17 +22,17 @@ Every POLICY_DT (20 ms) the loop:
    action under the dead zone, 0.2, holds still);
 4. sends each joint whose target moved (0xF5) at the dashboard's saved speed and ramp, inside its Min / Max.
 
-Safety (PLAN.md D12, AGENTS.md):
+Safety (docs/project-log.md D12, AGENTS.md):
 - **Before anything moves**, the same policy runs in sim (`preview`: nominal ArmReachPoseDash, `PreviewSim`) from
   where the arm stands through the same targets, and every pose of it is checked (`check_preview`, as
   simgap.record.safety checks a route): the dashboard's limits, the torque, 5 cm off the table, 1 cm between parts,
   the driven joints 10 deg either side too. The way back is checked too (`way_back`). One failure and nothing moves.
-- **The way back** (the user's call, Dec 8): after its targets, each joint goes back to where the run started (the
+- **The way back** (our call, Dec 8): after its targets, each joint goes back to where the run started (the
   preset), one at a time, at the dashboard's speed and ramp, as E1's moves into position do, not by the policy. It is
   checked from where the preview ends before anything moves, and again from where the arm really stops before it
   moves back (`come_back`); if that fails, nothing moves and the arm is brought back from the dashboard.
 - **While it runs**, how far the arm is off the preview's path is measured every step and logged (`stray_deg`), but
-  it stops nothing (the user's call, Dec 8: where the sim arm is must not stop a recording run; train-2 had stopped
+  it stops nothing (our call, Dec 8: where the sim arm is must not stop a recording run; train-2 had stopped
   65 s in with the elbow 10 deg off a path the real arm took half a second sooner). `drive(track_deg=...)` still stops
   a run (0xF7 to every board, `Strayed`) past that many degrees, for a caller that asks. The real arm may lag the sim,
   so its pose is compared with every preview pose from LAG_S before to LEAD_S after the same moment, and the closest
@@ -82,11 +82,11 @@ TRACK_DEG = 10.0    # off the preview's path past this, a joint is outside the c
 LAG_S = 2.0         # the real arm may be this far behind the preview ...
 LEAD_S = 0.5        # ... or this far ahead, and still be on its path
 VEL_TAU = 0.03      # s, the encoder velocity's low-pass: about 1.5 policy steps
-# The load a run may reach, over what holding its start takes (HOLD_MARGIN at least). The user's call, Dec 8: from the
+# The load a run may reach, over what holding its start takes (HOLD_MARGIN at least). Our call, Dec 8: from the
 # preset (82 % of the shoulder's cap), the DR policy's way back to it peaks at 84-86 % (posedash_dr_s2, P3's runs),
 # so a policy run may go 4 % over its start, against E1's 1 % (safety.LOAD_TOLERANCE): 86.4 % from the preset. A
 # group's runs (the recording window's "all train", "all test") are capped from the preset, where the group starts,
-# not from the last pose of the run before (the user's call, Dec 8): a chained run starting from a light pose would
+# not from the last pose of the run before (our call, Dec 8): a chained run starting from a light pose would
 # otherwise get less than a run from the preset.
 LOAD_TOLERANCE = 0.04
 CMD_TIMEOUT_S = 0.05   # how long a step waits for the boards to accept its 0xF5s (robotic_arm's default is 1 s)
@@ -570,14 +570,14 @@ def check_preview(prev: Preview, checker: safety.Checker, workers: bool = True,
     return out
 
 
-# The way back (the user's call, Dec 8): after its targets, the arm comes back to where the run started (the preset) by
+# The way back (our call, Dec 8): after its targets, the arm comes back to where the run started (the preset) by
 # one-joint moves at the dashboard's speed and ramp, as E1's moves into position, not by the policy: checked as a
 # route's moves are, with E1's load cap (1 % over the start's), which lets it end at the preset (82 % of the shoulder's
 # cap). These orders are tried first (the wrist, then the elbow before the shoulder, which carries the elbow's load),
 # then the rest, BACK_ORDERS in all, each order's poses measured in the clearance workers.
 BACK_FIRST = ("wrist_roll", "wrist_pitch", "forearm_roll", "elbow_pitch", "shoulder_pitch", "base_yaw")
 BACK_ORDERS = 8
-# The way back's table margin (the user's call, Dec 9): 4 cm, where the policy's own poses keep 5. DR+delta's test-04
+# The way back's table margin (our call, Dec 9): 4 cm, where the policy's own poses keep 5. DR+delta's test-04
 # ends in sim with the shoulder at -138.5 deg and the elbow at 82.7, and none of the orders tried back from there kept
 # the jaw more than 4.4 cm over the table.
 BACK_FLOOR_M = 0.04
@@ -1123,13 +1123,13 @@ def run(arm, sessions, policy: Decides, targets: Sequence[Target], session_dir: 
 GROUPS = {"all train": "train", "all test": "test"}   # the window's run list: each group, and the split it runs
 LEFT_OUT = {   # runs no group takes, and why; each can still be run on its own
     "test-07": "the nominal policy (posedash_v4b_s2) ends it with the shoulder at -150 deg, and every way back from "
-               "there puts the gripper into the table, so neither policy runs it (the user's call, Dec 8)",
+               "there puts the gripper into the table, so neither policy runs it (our call, Dec 8)",
 }
 LEFT_OUT_BY_METHOD = {   # runs one method's group does not take, and why; each can still be run on its own
     "nominal_delta": {
         "test-04": "nominal + delta (posedash_v4b_delta_s0) ends it with the shoulder at -141.5 deg and the elbow at 84, "
                    "and every way back from there takes the gripper 2.5 cm over the table, under the way back's 4 cm "
-                   "(the user's call, Dec 9)",
+                   "(our call, Dec 9)",
     },
 }
 PRESET_DEG = 2.0   # a grouped run starts only with every joint this close to the preset (0), where the last one left it

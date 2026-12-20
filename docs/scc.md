@@ -8,10 +8,11 @@ environments and every smoke test run locally.
 node (`scc-214`, gpu_c 8.6) running NVIDIA driver 610.57.04, with CUDA up to 13.3. SCC also has a `cuda/13.2`
 module, but uv's wheels bring their own CUDA runtime, so no `module load` is needed.
 
-The SSH setup (shared connection, `ssh -fN scc`, Duo) is the same as in the course homework repo,
-`EC518-Robot-Learning/CLAUDE.md` "SCC basics" and "Using SCC from Claude". In short:
+SSH runs over one shared connection: open it once with `ssh -fN scc` (BU's Duo prompt), and later commands reuse it.
+In short:
 
-- Log in as `bhsu25` on `scc1.bu.edu`, project **`rlvn`**. Login nodes have no GPU.
+- Log in with your BU login on `scc1.bu.edu`, under the course's SCC project, **`rlvn`** (put yours in its place, here
+  and in `scc/train.qsub`). Login nodes have no GPU.
 - The home folder has a 10 GB quota that cannot be raised. Environments, caches, data and checkpoints go under
   `/projectnb/rlvn/students/$USER/`.
 - GPU jobs request `-pe omp 8 -l gpus=1 -l gpu_c=8.0`, by compute capability rather than by model. Jobs are capped at
@@ -30,15 +31,15 @@ echo 'export UV_CACHE_DIR=/projectnb/rlvn/students/$USER/.uv-cache' >> ~/.bashrc
 echo 'export UV_PYTHON_INSTALL_DIR=/projectnb/rlvn/students/$USER/.uv-python' >> ~/.bashrc
 
 # per sync of the code (uv fetches Python 3.13 itself, into UV_PYTHON_INSTALL_DIR)
-cd /projectnb/rlvn/students/$USER/EC518-Final-Project
+cd /projectnb/rlvn/students/$USER/sim2real-delta-action
 uv sync --frozen --extra sim --extra cuda
 ```
 
 - uv is pinned to the desktop's version, 0.13.6, which wrote `uv.lock`. SCC's own `uv/0.7.3` module is too old for it.
 - The installer puts `uv` in `~/.local/bin` and adds `. "$HOME/.local/bin/env"` to `~/.bashrc`, `~/.bash_profile` and
   `~/.profile`, so both ssh commands and `bash -l` job scripts find it.
-- Done for `bhsu25` on Nov 17. The user ran the install: Claude Code's auto mode blocks piping an installer to `sh`
-  and editing `~/.bashrc`.
+- We ran this once, by hand, on Nov 17: Claude Code's auto mode blocks piping an installer to `sh` and editing
+  `~/.bashrc`.
 
 ## Getting code and data there
 
@@ -48,7 +49,7 @@ Copy with rsync from the repo root. Never use `--delete`: checkpoints and data t
 rsync -av --exclude .git --exclude .venv --exclude data --exclude runs --exclude logs \
   --exclude 'third_party/robotic-arm/cad/.venv' --exclude docs/papers \
   --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
-  ./ scc:/projectnb/rlvn/students/bhsu25/EC518-Final-Project/
+  ./ scc:/projectnb/rlvn/students/<login>/sim2real-delta-action/
 ```
 
 That is about 53 MB, mostly the submodule's CAD. `docs/papers` (git-ignored PDFs) and `logs/` (job output on SCC)
@@ -65,10 +66,10 @@ Playground's trainer flags. Warp's kernel cache goes to `/projectnb`. Submit fro
 ```sh
 mkdir -p logs
 qsub scc/train.qsub --env=ArmReach3 --logdir=runs/reach3_dr_s0 --seed=0
-qstat -u bhsu25
+qstat -u $USER
 ```
 
-Add `-t 1-N` for an array over a sweep file, as in the homework repo's `hw2/scc/train_il.qsub`.
+Add `-t 1-N` for an array over a sweep file.
 
 `qsub` options given on the command line override the template's. A smoke job before a batch of runs:
 

@@ -12,7 +12,7 @@ import pytest
 
 URDF = Path(__file__).resolve().parents[1] / "third_party" / "robotic-arm" / "cad" / "robot" / "arm.urdf"
 
-# The revolute joints with a motor (docs/hardware.md); limits in degrees as the URDF states them.
+# The revolute joints with a motor (docs/platform/hardware.md); limits in degrees as the URDF states them.
 DRIVEN = {
     "base_yaw": (-175.0, 175.0),
     "shoulder_pitch": (-120.0, 67.0),
@@ -64,7 +64,7 @@ def test_jaws_slide_and_mimic(model):
 def test_fixed_base_and_plausible_mass(model):
     assert model.nq == len(ALL_JOINTS)  # no free joint: the base is fixed to the world
     # The URDF importer fuses the jointless base_link into the world (fusestatic), so weigh what base_yaw turns:
-    # 5.25 kg at the pinned commit (6.74 with the base). docs/hardware.md has the per-link masses.
+    # 5.25 kg at the pinned commit (6.74 with the base). docs/platform/hardware.md has the per-link masses.
     moving = model.body_subtreemass[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "shoulder_link")]
     assert 4.0 < moving < 7.0
 

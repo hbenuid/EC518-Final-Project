@@ -8,7 +8,7 @@ sockets.
 ## Layout
 
 ```
-data/                                   git-ignored; the shared copy lives where PLAN.md "Open decisions" says
+data/                                   git-ignored; the shared copy lives where docs/project-log.md "Open decisions" says
   <session>/                            one bench sitting: one zeroing, one OptiTrack calibration
     session.json                        date, people, joint map, reductions, MKS settings, zero offsets,
                                         rigid-body definitions, fitted joint axes, this repo's commit,
@@ -41,7 +41,7 @@ data/                                   git-ignored; the shared copy lives where
 Sessions go in the main checkout's `data/`, also when the code runs from a git worktree of it (`recorder.data_root`):
 the recording windows open on today's, `data/YYYY-MM-DD_e1` and `data/YYYY-MM-DD_e2`. Session names are
 `YYYY-MM-DD_<short-tag>`. A folder ending in `_old` is kept for the record but predates the arm's current settings
-(the user's call, Dec 8): `data/2026-12-07_e1_old`, recorded before wrist_roll's sign changed (its own session.json
+(our call, Dec 8): `data/2026-12-07_e1_old`, recorded before wrist_roll's sign changed (its own session.json
 still names it `2026-12-07_e1`), and the OptiTrack registrations made before the 19-ball bodies,
 `runs/mocap/*_old`, which the windows never use. Trial names are `<exp>_<joint-or-reach>_<traj>_<rep>`, for example
 `e1_shoulder_pitch-loaded_sin10-6_r3`, or `e1_all_<motion>_<rep>` for the all-joints set (`e1_all_hops-s2_r1`) and `e1_every_<motion>_<rep>` for the
@@ -51,7 +51,7 @@ every-joint set, the wrist included (`e1_every_wander-s3_r2`). A policy run on t
 run that was stopped keeps what it recorded as `<trial>_stopped`. E2's meta.json holds every joint's zero, the held
 ones' too. A dry run (simulated boards) records into `<session>_dry`.
 
-**A recording replays in sim from its files alone** (the user's requirement, Dec 7): every command carries its time,
+**A recording replays in sim from its files alone** (our requirement, Dec 7): every command carries its time,
 target, speed and ramp, every joint's angle is read at each trial's start and end, and `session.json` holds the
 joint map (gear ratio, sign, zero) and the URDF map. `simgap.record.replay` rebuilds a trial, or a whole run from its
 `runs/` folder, through the sim's actuator model and gives `q_sim` beside the encoder. On simulated boards it follows
@@ -90,4 +90,4 @@ reality-shaping identification, not the DR ranges. `meta.json` carries the split
 ## Sharing
 
 Raw data does not go in git. Both people need the same copy, on the logging PC and on SCC for fine-tuning. Where it
-lives is an open decision in `PLAN.md`.
+lives is an open decision in `docs/project-log.md`.

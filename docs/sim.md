@@ -49,7 +49,7 @@ These came from a scratch install of 1.0.1 with CPU PyTorch on the desktop (24 c
   caps each joint's total actuator torque. That 5 N·m is robotic-arm's `[ESTIMATE]`. The shoulder needs about
   5.5–6.1 N·m to hold the full arm in these poses, so **with the full arm the simulated shoulder falls to its limit**,
   whatever the servo gain. With nothing past the elbow it holds a 0.3 rad target to 0.007 rad using 2.1 N·m. This is
-  the same shortfall `docs/hardware.md` predicts from the torque numbers, and it is evidence for D1 in `PLAN.md`. The
+  the same shortfall `docs/platform/hardware.md` predicts from the torque numbers, and it is evidence for D1 in `docs/project-log.md`. The
   cap is set **explicitly** per joint in our scene code from the best capacity estimate, never inherited silently.
 - **[3]'s servo is too soft for this arm.** Static droop is `τ_gravity / Kp`. [3]'s Kp = 30 N·m/rad droops about
   0.18 rad (10°) under the shoulder's ~5.5 N·m, while a closed-loop stepper holds position. Kp = 300 droops 0.007 rad
@@ -79,8 +79,8 @@ builds the arm from the submodule URDF on every run.
    still compiles after it is attached elsewhere. The URDF's one equality is the jaw mimic, jaw_b = −jaw_a. `all`
    keeps it, named `jaw_mimic`, and the other variants delete it.
 2. **Variant.** The default is still `full` (`constants.DEFAULT_VARIANT`), because the S3 envs are built on it. D1
-   was decided Nov 17 for the full arm with the wrist locked. The same day the user unlocked the wrist for training
-   and experiments (PLAN.md), so the default and the envs move to `all` in S6.
+   was decided Nov 17 for the full arm with the wrist locked. The same day we unlocked the wrist for training
+   and experiments (docs/project-log.md), so the default and the envs move to `all` in S6.
    - `all`: every link and every joint. The `tip` site is at `tool0`. 5.25 kg turns with base_yaw, the same as
      `full`.
    - `full`: delete the wrist and jaw joints, which welds those links to the elbow. The `tip` site is at `tool0`.
@@ -120,7 +120,7 @@ through the same path as on the real arm:
    Without this feedforward a joint at 60 °/s trails its ramp by 1.4–2.1°. *[ours]*: [3]'s Eq. 1 has no feedforward.
 3. The position servo of `scene.py`.
 
-**The caps are the dashboard's** (the user's call, Dec 7: "no joint should move faster than the speeds saved in
+**The caps are the dashboard's** (our call, Dec 7: "no joint should move faster than the speeds saved in
 dashboard", "ramps should be exactly from the dashboard as well"). `session_caps` reads robotic-arm's
 `arm_settings.json` at the pinned commit as a file, so SCC needs no motor package, and the real arm sends the same
 numbers with every 0xF5 (`simgap.robot.arm`): the saved normal speed, down to a whole motor RPM, and the saved board
@@ -233,8 +233,8 @@ Built in S3 (`src/simgap/sim/tasks.py`, `components.py`, `train.py`):
 |---|---|---|
 | `ArmJointTrack-<joint>`, `…-DR` | One joint follows a reference; the others hold `HOLD_POSE`. Used for every single-joint method comparison. | desktop CPU |
 | `ArmReach3`, `ArmReach3-DR` | The tip goes to a target that a holdable pose reaches. | SCC (desktop: smoke runs) |
-| `ArmReachPose`, `ArmReachPose-DR` | The tip goes to a target position **and orientation**, on the `all` arm: six joints driven, the gripper held. Sim only (PLAN.md S7). | SCC (desktop: smoke runs) |
-| `ArmReachPoseDash`, `…-DR` | `ArmReachPose` under the real arm's rules: the dashboard's limits, its preset as a start, safe targets, and less wiggle (PLAN.md P2). | SCC (desktop: smoke runs) |
+| `ArmReachPose`, `ArmReachPose-DR` | The tip goes to a target position **and orientation**, on the `all` arm: six joints driven, the gripper held. Sim only (docs/project-log.md S7). | SCC (desktop: smoke runs) |
+| `ArmReachPoseDash`, `…-DR` | `ArmReachPose` under the real arm's rules: the dashboard's limits, its preset as a start, safe targets, and less wiggle (docs/project-log.md P2). | SCC (desktop: smoke runs) |
 | `ArmReachPoseDash10`, `…-DR` | The same, with the policy deciding 10 times a second. The policy that runs on the arm (`posedash_v4b_dr_s0`). | SCC (desktop: smoke runs) |
 | `ArmDeltaAction-<…>` | ASAP's delta action model (`docs/methods.md`): reset to recorded real states, replay recorded actions. Not built yet. | desktop or SCC |
 
@@ -327,7 +327,7 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
   - DR costs nothing in the nominal sim. In randomized sims it holds up better: 7–8 mm against 9–10 mm.
   - That is the first sim-to-sim check (S5) that M1 does what it is for.
 
-**`ArmReachPose`** (S7 in PLAN.md, Nov 17). The 3-DOF reach plus an orientation, so that the wrist has a job.
+**`ArmReachPose`** (S7 in docs/project-log.md, Nov 17). The 3-DOF reach plus an orientation, so that the wrist has a job.
 - The arm: the `all` variant. The policy drives `POSE_JOINTS`, the three DRIVEN joints and the wrist's three. The
   gripper's motor holds the jaws at 0, half open: there is nothing to grasp, and the sim has no contacts.
 - Why full orientation, not only a pointing direction: the tip site sits on wrist_roll's axis, 12.4 cm out, and its
@@ -401,7 +401,7 @@ commanding the reference's next value trails by 1.3° on average (p99 5.5°) at 
   - DR shows ArmReach3's pattern. It costs about 1 mm and 1° in the nominal sim, and in randomized sims it holds 14–15 mm
     where nominal drifts to 17–20 mm.
 
-**`ArmReachPoseDash`** (PLAN.md P2, Dec 8). `ArmReachPose` as the real arm may run it. The observation is
+**`ArmReachPoseDash`** (docs/project-log.md P2, Dec 8). `ArmReachPose` as the real arm may run it. The observation is
 `ArmReachPose`'s, but the action is each joint's speed (below). Its Nov 18 policies could not have resumed here anyway: the arm's URDF has changed since (the
 Dec 5–6 pins flipped three joints' axes, the shoulder's and wrist_roll's among them, and moved link origins). On
 today's model those policies miss by a median 60 cm and 150°, with or without the old caps. So `ArmReachPoseDash`
@@ -429,7 +429,7 @@ trains from scratch. What changes (`tasks.DASH_*`):
     1. The action is each joint's speed, as a share of its dashboard speed (`components.VelocityTargets`). The
        target moves by action × speed × 20 ms per step, inside `dash_bounds`, and the driver's ramp follows it. An
        action of 0 holds the target still, so to wiggle a policy has to keep flipping its action. A reset world's
-       target starts at its joint angles. The real arm's loop moves its target the same way (PLAN.md P4).
+       target starts at its joint angles. The real arm's loop moves its target the same way (docs/project-log.md P4).
     2. The action-rate penalty stays −0.5. Like every reward term it is scaled by the 20 ms step.
     3. The `still` term is −2 per (rad/s)², weighted by how close the tip is to its target (3 cm and 17° kernels
        together). At −20 (`posedash_v2_*`, Dec 8) the wiggle fell to a median 4.7 °/s with the angle at 3.2°, but
@@ -444,12 +444,12 @@ trains from scratch. What changes (`tasks.DASH_*`):
     5. The policy decides 10 times a second (`ArmReachPoseDash10`, `tasks.DASH_SLOW_DT` = 0.1 s), so the ramp has
        time to settle between decisions. `v4b`, seed 0 (`posedash_v4b_dr_s0`, 800 iterations: as much wall time as
        3000 at 50 Hz, and more simulated time), settles a median 30 mm and 4.1° off (p90 69 mm, 9.6°) with a median
-       3.1 °/s of wiggle. The user chose it, after its video, as the DR policy for everything (Dec 8).
+       3.1 °/s of wiggle. We chose it, after its video, as the DR policy for everything (Dec 8).
        `tasks.decide_every` runs it in the 50 Hz task with each action held five steps, for `evaluate` and `video`:
        the same physics, since the speed, the ramp and DR's delay all act per substep. P4's loop does the same.
 - `simgap.sim.evaluate` now reports the wiggle with the settled error. It holds `ArmReachPoseDash`'s targets 14 s.
 
-**Switching the other tasks to the all-joints variant** (S6 in PLAN.md). `ArmReachPose` did two of the changes:
+**Switching the other tasks to the all-joints variant** (S6 in docs/project-log.md). `ArmReachPose` did two of the changes:
 `RampCommands` takes per-joint caps, and `_randomization` scales damping and friction to each wrist joint's cap. Still
 to do before `variant="all"` is trusted for the tracking and 3-DOF reach tasks:
 - `tasks.track_range` and `tasks.reach_bank` pass `joints=controlled_joints(variant)` to `holdable`, and the bank

@@ -1,4 +1,4 @@
-# P3: the pose reach's targets on the real arm (PLAN.md P3, docs/experiments.md E2), split before any policy
+# P3: the pose reach's targets on the real arm (docs/project-log.md P3, docs/experiments.md E2), split before any policy
 # run is recorded. Written by `uv run python -m simgap.record.pose_targets` (seed 1); never by hand, and
 # never regenerated once a run has used it. Each target is a pose of the policy's joints in URDF radians
 # (base_yaw, shoulder_pitch, elbow_pitch, forearm_roll, wrist_pitch, wrist_roll); its tip pose is computed from
@@ -289,7 +289,7 @@ q = [-0.825120, -0.011650, 0.752983, 2.735548, -1.710527, 2.569532]
 # arm deg -47.3, -133.7, 46.3, 156.7, -80.9, -31.7; tip at (24.1, 23.0, 54.0) cm
 
 
-# 45 more training targets (train-7 to train-15), appended Dec 8 before any run on the arm (the user's call, so two
+# 45 more training targets (train-7 to train-15), appended Dec 8 before any run on the arm (our call, so two
 # rounds of all train give the delta model about 150 clips), by `uv run python -m simgap.record.pose_targets --more
 # 45 --seed 2 --check-with runs/posedash_v4b_dr_s0/model_799.pt`: fresh draws, clear with 10 deg slack (378 of 400),
 # every one at least 9 cm from every test target and 11 cm from the training targets above (orientation at 10 cm per

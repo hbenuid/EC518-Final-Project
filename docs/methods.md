@@ -57,7 +57,7 @@ session caps as its speed and `acc`, so the driver ramps to it as the sim's `Ram
 ## M1: domain randomization [4]
 
 Randomized per episode. These are the starting ranges, centred on the CAD and nominal-actuator values, and each is
-tuned by the S5 sim-to-sim check (`PLAN.md`):
+tuned by the S5 sim-to-sim check (`docs/project-log.md`):
 
 | parameter | range |
 |---|---|
@@ -84,7 +84,7 @@ off.
 
 ## M2 / M3: ASAP delta action model [2]
 
-**Only M3, fitted on OptiTrack angles, is built (Dec 8, `PLAN.md` D11).** M2, the same model fitted on encoder angles,
+**Only M3, fitted on OptiTrack angles, is built (Dec 8, `docs/project-log.md` D11).** M2, the same model fitted on encoder angles,
 was dropped: the encoders follow the sim closely: in the Dec 7 every-joint hops they stayed within about 1–2° of the simulated joint on every joint (RMS 0.85–1.85°), while OptiTrack read the shoulder about 5.4° and the elbow about 6.3° off, a gap the encoders cannot see. Fitted on the encoders, Δ would have almost nothing to correct. The text below keeps both
 where they share a design.
 
@@ -99,7 +99,7 @@ where they share a design.
 - On the real G1 only the 4 ankle DoFs were corrected, from **100 motion clips**. The paper says the full 23-DoF model
   would need over 400.
 
-**What is implemented here** (Dec 9; the design choices are the user's, Dec 8–9).
+**What is implemented here** (Dec 9; the design choices are ours, Dec 8–9).
 - ASAP's code is PyTorch/IsaacGym humanoid infrastructure (HumanoidVerse). Its MuJoCo backend is referenced in config
   but missing from the repo, and the script that turns real logs into its motion files was never released (issues #68,
   #90, #104). Porting it would cost more than rewriting the small core. *[ours]* So the core is reimplemented in
@@ -121,17 +121,17 @@ where they share a design.
   3. **`ArmReachPoseDash10-DR-Delta`** (`simgap.methods.finetune`), for P7: the DR task with the frozen Δ (π_Δ's mean)
      between the driver's ramp and the servo, recomputed every 20 ms as in the DeltaAction env, at the same scale.
      PPO resumes from the DR policy. The policy is deployed without Δ.
-- **Where Δ goes: after the driver's ramp** (the user's call, Dec 8). [2] adds Δ to the PD target; here the PD target
+- **Where Δ goes: after the driver's ramp** (our call, Dec 8). [2] adds Δ to the PD target; here the PD target
   is the ramp's output, so Δ is added there, not to the policy's speed action, which the dead zone and the ramp would
   filter.
-- **The policy observes the encoders, in sim too** (the user's call, Dec 8). *[ours]* In fine-tuning, the policy sees
+- **The policy observes the encoders, in sim too** (our call, Dec 8). *[ours]* In fine-tuning, the policy sees
   each joint's angle minus its Δ, and the tip error from those angles, as the live loop works them out on the arm from
   the encoders. [2] needs no such step: its joint encoders are its real state. Here the real state is OptiTrack's, and
   the shoulder and elbow sit about 5.5° from their encoders in the clips: a policy that observed the sim's own angles
   would stop where the encoders say the target is, and keep that gap.
-- **Five joints, not six** (the user's call, Dec 9). wrist_roll's drive slipped in Lab 1: in DR train-1 to train-5 of
+- **Five joints, not six** (our call, Dec 9). wrist_roll's drive slipped in Lab 1: in DR train-1 to train-5 of
   round 1 OptiTrack saw the gripper turn 63–96 % of the encoder's motion, and from train-6 of round 1 to the end of the
-  session, not at all, while the encoder turned 30–134° a run (`PLAN.md`). Δ leaves wrist_roll alone and does not see
+  session, not at all, while the encoder turned 30–134° a run (`docs/project-log.md`). Δ leaves wrist_roll alone and does not see
   it; in the DeltaAction env it is held at its target from the episode's start. It cannot move the tip's position,
   which lies on its axis, only the roll of its orientation.
 - **M2 vs M3 is only the recorded state.** The same rollouts and the same actions are used, with
@@ -170,7 +170,7 @@ M0's) is the same fine-tuning without DR, added to see what Δ does on its own. 
 
 ## M4: actuator reality shaping [3]
 
-**Dropped Dec 8, for time** (`PLAN.md` D11). Its identification also needed speed-mode steps at acc 0, which the
+**Dropped Dec 8, for time** (`docs/project-log.md` D11). Its identification also needed speed-mode steps at acc 0, which the
 dashboard-ramp rule (D10) rules out. What follows is the design as it stood, kept for the report's discussion.
 
 **What [3] does.**

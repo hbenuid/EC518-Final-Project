@@ -1,0 +1,36 @@
+# Lint, type check and tests on every pull request and every push to main: the checks AGENTS.md asks for before a PR.
+# The tests never touch hardware, the network or a GPU, so a plain Linux runner runs them all.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true   # the robot extra installs robotic_arm from third_party/robotic-arm, and the URDF test reads it
+      - uses: astral-sh/setup-uv@v10.4.2   # setup-uv publishes no floating major tag
+        with:
+          version: "0.13.6"   # the uv that wrote uv.lock (docs/scc.md)
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install
+        run: uv sync --frozen --extra sim --extra cpu --extra robot
+      - name: Lint
+        run: uv run ruff check
+      - name: Type check
+        run: uv run ty check
+      - name: Tests
+        run: uv run pytest

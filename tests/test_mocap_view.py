@@ -94,7 +94,9 @@ def test_the_tracker_shows_no_gap_when_optitrack_agrees_and_sees_the_base_move(f
     v = tracker.step(bodies_at(fk, q), q)
     assert v is not None
     assert set(v.gaps) == set(V.GAP_LINKS) and all(mm < 1e-3 and deg < 1e-3 for mm, deg in v.gaps.values())
-    assert v.drift == pytest.approx((0.0, 0.0), abs=1e-6) and not v.missing
+    # 1e-3 as for the gaps: an angle from arccos near the identity has a rounding floor near 1e-6 deg, which Linux's
+    # BLAS crosses (1.7e-6 deg in CI) where macOS's does not.
+    assert v.drift == pytest.approx((0.0, 0.0), abs=1e-3) and not v.missing
     # The base slides 2 mm and the forearm's body is hidden: the drift shows, the forearm is drawn from the angles.
     seen = bodies_at(fk, q, base_moved=transform([0, 0, 1], 0.0, [0.002, 0, 0]))
     del seen["forearm"]

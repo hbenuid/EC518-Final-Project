@@ -9,7 +9,7 @@ the servo's target every physics step (a_real), plus the policy's Δ, held over 
 sim staying on OptiTrack's angles and speeds, less a penalty on Δ's size (ASAP's code, not its paper: below) and, ours,
 on how fast Δ changes.
 
-- Δ is added after the driver's ramp, to the servo's target (the user's call, Dec 8), as ASAP adds it to the PD
+- Δ is added after the driver's ramp, to the servo's target (our call, Dec 8), as ASAP adds it to the PD
   target, and it spans DELTA_SCALE either side.
 - Δ corrects DELTA_JOINTS. wrist_roll is left out and held still at the target it had at the episode's start (the
   user's call, Dec 9): its drive slipped in Lab 1, and from train-6 of round 1 on, OptiTrack saw the gripper not roll

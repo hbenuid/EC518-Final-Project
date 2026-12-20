@@ -1,11 +1,11 @@
 # OptiTrack
 
 OptiTrack is the ground truth. It measures the links themselves, after the belts and the cycloidal drive, where the
-motor encoders cannot see. Access to the lab is arranged. Session dates are decision D5 in `PLAN.md`.
+motor encoders cannot see. Access to the lab is arranged. Session dates are decision D5 in `docs/project-log.md`.
 
 ## Rigid bodies
 
-Fourteen balls are glued straight onto the links (Dec 6), with no printed mounts (`PLAN.md` D6). Their spots live in
+Fourteen balls are glued straight onto the links (Dec 6), with no printed mounts (`docs/project-log.md` D6). Their spots live in
 robotic-arm, `cad/robot/markers.json` beside the URDF, read here through the submodule
 (`robotic_arm.kinematics.load_markers`). Per ball, the file gives its link, a surface point and normal in that link's
 URDF frame (capture pose, mm), the ball's diameter, and how the spot was found. Ball centre = point + (glue +
@@ -47,7 +47,7 @@ How the spots were checked:
   a wrong pose. So every body has more: the base five, the upper arm six, the forearm and the tip four each. The
   logger's check reports each body's longest gap.
 - **A wide baseline.** Angular noise is roughly marker noise divided by baseline: 0.1 mm over 100 mm is about 0.06°.
-  The effect H1 looks for at the shoulder is about ±0.38° of designed backlash (`docs/hardware.md`). Outermost
+  The effect H1 looks for at the shoulder is about ±0.38° of designed backlash (`docs/platform/hardware.md`). Outermost
   balls: base 220 mm, upper arm 160 mm, forearm 149 mm, tip 97 mm.
 - **On the right link.** Some parts sit on one link but turn with the next: the cycloidal drive's shell ring and
   housing bolts (`upper_arm_link`, not `shoulder_link`), the elbow's 90T and its screws (`elbow_link`), the roll pulley
@@ -125,15 +125,15 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
   at their `markers.json` spots, so a ball Motive sees elsewhere stands out.
 - **The blue ghost** is the arm at its encoder angles. In replay these are the trial's encoder, the hold pose and the
   preset. Live, they are the angles robotic-arm's dashboard sends one way over UDP to `127.0.0.1:8766`, 20 times a
-  second (`docs/robotic_arm.md`), for the joints it shows and counts from your homing. A joint it doesn't give stands
+  second (`docs/platform/robotic_arm.md`), for the joints it shows and counts from your homing. A joint it doesn't give stands
   where OptiTrack puts it. The line under the title says whether the angles arrive.
 - **The text** gives each joint's angle from the encoder and from OptiTrack, in the arm's own degrees. It also gives
   each tracked pair's off-axis residual, each tracked link's gap from the ghost at its far end (mm, deg), and how far
   the base has moved since the first frame.
 - **wrist_roll, Dec 6:** at rest near the preset, OptiTrack put wrist_roll at about URDF 169.9° where the
   dashboard's stream gave −1.1° (its 0): about 171° apart, good to a couple of degrees (the gripper's balls fit
-  `markers.json` at 2.5 mm). The user checked the arm: OptiTrack's gripper matches the real one, so the ball spots are
-  right and the real gripper sits half a turn from where the URDF put it. The user chose to fix the mapping, not
+  `markers.json` at 2.5 mm). We checked the arm: OptiTrack's gripper matches the real one, so the ball spots are
+  right and the real gripper sits half a turn from where the URDF put it. We chose to fix the mapping, not
   the gripper: robotic-arm #221 moved wrist_roll's URDF offset from −1.1 to 178.9 (pinned at `748e311`).
 - **Every joint against the dashboard, Dec 6, after #221** (one pose, the arm at rest; OptiTrack minus the dashboard,
   URDF degrees): base_yaw −0.1, shoulder_pitch +5.2, elbow_pitch +7.7, forearm_roll −2.0, wrist_pitch +0.6,
@@ -156,19 +156,19 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
 - **The 19-ball bodies, Dec 8.** Motive's four bodies were re-made from all their balls and registered as
   `runs/mocap/2026-12-08_natnet`: base 1.9 mm RMS, upper arm 2.9, forearm 4.4 (F3 5.4), tip 2.9; the next labellings
   42, 28, 24 and 10 mm. The same evening the elbow's home sensor fell off and was put back in a new place, so its home
-  angle changed (−40.3 → 5.3, set by the user on the arm; robotic-arm `1c0e0bc`, its limits, preset and URDF offset
+  angle changed (−40.3 → 5.3, set by us on the arm; robotic-arm `1c0e0bc`, its limits, preset and URDF offset
   unchanged). At the preset, OptiTrack minus the encoder, arm degrees: base_yaw −1.2, shoulder_pitch −4.3,
   elbow_pitch −0.6, forearm_roll −0.9, wrist_pitch +1.0, wrist_roll +0.4. The elbow's old few-degree offset (Dec 6
   above) went with the old sensor spot, so elbow angles from before Dec 8 compare with later ones only with care.
 - **The encoders against OptiTrack before every run.** Both recording windows (the current one and E1's outdated one) refuse to
   move the arm unless every joint OptiTrack pins down agrees with its encoder within 15° (`view.disagreements`), the
   three driven joints among them: a motor power cut restarts the boards' counts without the homing check noticing
-  (`docs/robotic_arm.md`). wrist_roll is left out (`view.SLIPPING`, the user's call, Dec 9): its drive slips (Lab 1),
+  (`docs/platform/robotic_arm.md`). wrist_roll is left out (`view.SLIPPING`, our call, Dec 9): its drive slips (Lab 1),
   so OptiTrack sees the gripper, not the motor, and Lab 2 stopped on it 64° apart after three runs. A power cut still
   shows on the other joints, whose boards lose their counts with it.
   After re-homing, Dec 7 at the preset, with the five-ball upper arm (OptiTrack minus the dashboard): base_yaw −1.9°,
   shoulder −3.4°, elbow −0.4°, forearm_roll +2.0°, wrist_pitch −0.7°, wrist_roll −10.1°.
-- **The live guard, during every run** (`simgap.record.guard`, the user's ask, Dec 7): ten times a second the window
+- **The live guard, during every run** (`simgap.record.guard`, our request, Dec 7): ten times a second the window
   takes the newest poses, checks each joint OptiTrack pins down against its encoder (20°, looser than the start's 15°
   for the two streams' lag in motion), and measures the arm with OptiTrack's angles against the table (3 cm) and
   itself (5 mm). Either stops the run. A frame without the base is passed over, so a tracking gap does not stop a
@@ -188,7 +188,7 @@ On macOS the window needs `mjpython`, MuJoCo's launcher. `register` doesn't.
    (`uv run python -m simgap.record.window`). It previews each run in sim, then runs and records it, showing the
    arm as OptiTrack sees it beside the sim preview's and saving a video of each trial. Its "record" box also takes the
    rest (step 3) and the sync moves (steps 5 and 7), so a session's noise floor and sync moves land in its own folder.
-   E1's recording window (`uv run python -m simgap.record.app`) is **outdated since Dec 8** (the user's call): it
+   E1's recording window (`uv run python -m simgap.record.app`) is **outdated since Dec 8** (our call): it
    still works, for E1's single-joint trials, and says so in its title and a banner.
 7. Sync move again at the end.
 
@@ -228,7 +228,7 @@ that shift.
 to train-5 of round 1, OptiTrack saw the gripper turn 63–96 % of the encoder's motion about wrist_roll's axis; from
 train-6 of round 1 (22:49) to the end of the session (every test run, DR and nominal, and all of round 2), 0–10 %,
 while the encoder turned 30–134° a run, and what was left off the fit stayed near 1°: the gripper did not roll.
-forearm_roll and wrist_pitch followed their encoders throughout (0.95–1.02 of their motion). Dec 7's 0.83 (`PLAN.md`
+forearm_roll and wrist_pitch followed their encoders throughout (0.95–1.02 of their motion). Dec 7's 0.83 (`docs/project-log.md`
 P1) was most likely the same slip.
 
 **NatNet direct, for the balls.** `simgap.mocap.natnet` asks Motive once over unicast (NAT_CONNECT, then

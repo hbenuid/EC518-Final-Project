@@ -1,4 +1,4 @@
-"""The report's figures and tables (PLAN.md P10), regenerated from the raw sessions, the delta model's clips and the
+"""The report's figures and tables (docs/project-log.md P10), regenerated from the raw sessions, the delta model's clips and the
 named runs (AGENTS.md "Data"). Nothing in `report/generated/` or the figures it writes is edited by hand.
 
     uv run python -m simgap.analysis.report                    # everything, into report/figures and report/generated
@@ -8,7 +8,7 @@ What it reads:
 - the delta model's clips (`simgap.methods.delta_data`): the DR policy's 30 training runs of Lab 1, with OptiTrack's
   joint angles, the encoders' and the nominal sim's replay of the commands, side by side. They give the **gap split**
   (docs/experiments.md "Definitions"): e_motor = encoder - sim, e_drive = OptiTrack - encoder, e_total = OptiTrack -
-  sim, per joint, over every moment OptiTrack saw the joint. wrist_roll is left out: its drive slipped (PLAN.md P8).
+  sim, per joint, over every moment OptiTrack saw the joint. wrist_roll is left out: its drive slipped (docs/project-log.md P8).
 - the clips replayed whole in sim, as told and with Δ (`simgap.analysis.delta_view`, through `slides.Inputs`).
 - E2's sessions, scored as `simgap.analysis.e2_scores` scores them, and each method's policy in sim
   (`simgap.sim.evaluate`, 128 worlds, the plain sim and the sim with Δ).

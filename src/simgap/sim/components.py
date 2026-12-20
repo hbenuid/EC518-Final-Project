@@ -340,7 +340,7 @@ class ReachResetter(reaf_torch.EnvironmentReset):
 
 
 class VelocityTargets(reaf_torch.SubstepCommandsProcessor):
-    """The policy's action as joint speeds (PLAN.md P2): each joint's target moves at action * speed, clipped to
+    """The policy's action as joint speeds (docs/project-log.md P2): each joint's target moves at action * speed, clipped to
     [low, high], and the driver's ramp (`RampCommands`, after this) follows it. An action of 0 holds the target still,
     so a policy that wiggles has to keep changing its action, which the task's action-rate penalty prices.
 

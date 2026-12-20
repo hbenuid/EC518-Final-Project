@@ -331,7 +331,7 @@ def test_tasks_register_with_playground():
     assert env.reset().observation["policy"].shape == (2, tasks.HORIZON + 4)
 
 
-# ---- ArmReachPoseDash: the pose reach under the real arm's rules (PLAN.md P2) -------------------------------------
+# ---- ArmReachPoseDash: the pose reach under the real arm's rules (docs/project-log.md P2) -------------------------------------
 
 
 def test_dash_bounds_keep_the_dashboard_and_hold_the_preset():

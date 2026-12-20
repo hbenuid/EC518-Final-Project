@@ -1,6 +1,6 @@
 """The live guard: while a run moves the arm, watch the arm as OptiTrack sees it and stop the run when it goes wrong.
 
-The user's ask, Dec 7: "the optitracked arm should be able to catch itself when it is about to hit the floor or
+Our request, Dec 7: "the optitracked arm should be able to catch itself when it is about to hit the floor or
 itself". Every route is checked in sim before it moves (simgap.record.safety), but that check trusts the encoders, and
 the encoders only know the motor shafts: a slipping drive, a lost homing or a board that lost power leaves them
 describing an arm that isn't there (Dec 7: the shoulder's ground wire fell out; the upper arm fell 115 deg while the

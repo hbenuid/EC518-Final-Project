@@ -91,7 +91,7 @@ it.
 
 ## When the arm's data needs a change
 
-Never edit the submodule. A change to the arm (a limit, a ball's spot, a frame) is the user's call. A robotic-arm
+Never edit the submodule. A change to the arm (a limit, a ball's spot, a frame) is our call. A robotic-arm
 session makes it there, on a branch and a pull request into its `main`, and this repo picks it up with a pin bump
 (`AGENTS.md`). Settings the user saves on the dashboard land in robotic-arm's own checkout. This repo sees them only
 after they are committed and merged there and the pin is moved here, as the shoulder's re-set home was at `898194f`.

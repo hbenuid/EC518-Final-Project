@@ -10,7 +10,7 @@ Registered tasks, for each controlled joint of the default variant:
 - ArmJointTrack-<joint>, ArmJointTrack-<joint>-DR
 - ArmReach3, ArmReach3-DR
 - ArmReachPose, ArmReachPose-DR: position and orientation, on the "all" arm with the wrist driven
-- ArmReachPoseDash, ArmReachPoseDash-DR: the pose reach under the real arm's rules (PLAN.md P2), the one run on the arm
+- ArmReachPoseDash, ArmReachPoseDash-DR: the pose reach under the real arm's rules (docs/project-log.md P2), the one run on the arm
 - ArmReachPoseDash10, ArmReachPoseDash10-DR: the same, the policy deciding 10 times a second instead of 50
 - ArmDeltaAction: ASAP's delta action model, fitted to the arm's recorded runs (M3, `simgap.methods.delta`); its clips
   from `--env_overrides='{"clips": "runs/delta/<clips>.npz"}'`, by default `delta.CLIPS`

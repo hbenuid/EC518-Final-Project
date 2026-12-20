@@ -1,13 +1,13 @@
-# EC518 Final Project: closing the sim-to-real gap on the robotic arm
+# sim2real-delta-action: closing the sim-to-real gap with a learned delta action model
 
 BU EC518 Robot Learning final project, by Benjamin Hsu and Thanumaliyen Jayakumar. It replicates two sim-to-real
 methods on the low-cost 3D-printed arm from robotic-arm and compares them with domain randomization:
-- ASAP's delta action model, fitted on OptiTrack data (the encoder-fitted one dropped Dec 8: `PLAN.md` D11)
-- actuator reality shaping, dropped Dec 8 for time (`PLAN.md` D11)
+- ASAP's delta action model, fitted on OptiTrack data (the encoder-fitted one dropped Dec 8: `docs/project-log.md` D11)
+- actuator reality shaping, dropped Dec 8 for time (`docs/project-log.md` D11)
 
 The proposal is `docs/proposal.pdf` and the final report `docs/report.pdf`. The course ended Dec 17, when the report
-was submitted. **`PLAN.md`** records how the project ran and where it ended: milestones, tasks, decisions, risks. Read
-it before starting work, and tick its boxes as tasks finish.
+was submitted. **`docs/project-log.md`** records how the project ran and where it ended: milestones, tasks,
+decisions, risks. Read it before starting work, and tick its boxes as tasks finish.
 
 This file holds the working rules. Claude Code reads it, and the rules hold for people too. It is named `AGENTS.md`
 and there is no `CLAUDE.md`, as in robotic-arm. Never add a `CLAUDE.md` or `CLAUDE.local.md`, or this file stops
@@ -15,8 +15,11 @@ loading.
 
 ## Map
 
-- `docs/hardware.md`: the arm (joints, reductions, encoders, CAN, the limits that shape the experiments)
-- `docs/robotic_arm.md`: using robotic-arm from here: its package, the arm's files, arm vs URDF angles, the bus
+- `docs/project-log.md`: how the project ran, decision by decision, and where it ended
+- `docs/media/`: the README's GIFs, cut with ffmpeg from the presentation's videos (git-ignored
+  `media/presentation/videos/`)
+- `docs/platform/hardware.md`: the arm (joints, reductions, encoders, CAN, the limits that shape the experiments)
+- `docs/platform/robotic_arm.md`: using robotic-arm from here: its package, the arm's files, arm vs URDF angles, the bus
 - `docs/sim.md`: the Playground 1.0.1 stack, the arm's scene, the environments, randomization, sysid, and what the
   setup spike measured
 - `docs/methods.md`: what is implemented of DR, ASAP and reality shaping, and how it departs from the papers
@@ -44,7 +47,7 @@ loading.
 ## The robotic-arm submodule
 
 robotic-arm is the arm itself, and this repo is the course project that uses it. This repo depends on robotic-arm,
-never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user Dec 6.
+never the reverse: robotic-arm knows nothing about EC518. Decided Dec 6.
 - **robotic-arm owns** the CAD (every part, the assembly), the robot description (`cad/robot/arm.urdf`, its meshes,
   and `cad/robot/markers.json`, the tracker balls glued on the arm), the motor software (the `robotic_arm` package,
   and the dashboard with its Twin) and the firmware.
@@ -75,7 +78,7 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   - `sim`: MuJoCo Playground **1.0.1**, pinned exactly (PyTorch + MuJoCo Warp + RSL-RL; `docs/sim.md`)
   - `cpu` / `cuda`: PyTorch 2.13.0 CPU wheels (desktop) or CUDA 13.0 wheels (SCC). These two conflict, so pick one.
   - `robot`: python-can, pyserial, natnet, and robotic-arm's driver package `robotic_arm`, installed editable from the
-    submodule (`PLAN.md` D9)
+    submodule (`docs/project-log.md` D9)
 
   The desktop syncs `uv sync --extra sim --extra cpu --extra robot`. SCC syncs `uv sync --extra sim --extra cuda`.
 - Bump Playground only on purpose. Our env registration uses its private `_src` registry, and a patch release can
@@ -101,19 +104,19 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   encoders and status is fine once the user has the bus connected.
 - Every script that can move a motor:
   - keeps every target inside the dashboard's saved Min / Max, and moves at the dashboard's saved normal speed and
-    board ramp, never faster or steeper (the user's call, Dec 7: `simgap.robot.arm`)
+    board ramp, never faster or steeper (our call, Dec 7: `simgap.robot.arm`)
   - checks every pose its run will pass through in sim before anything moves, and moves nothing if one fails: the
     table, the arm itself, the torque (`simgap.record.safety`)
   - with OptiTrack streaming, checks the encoders against it before anything moves, and moves nothing if a driven
     joint is more than 15° off or not seen: a motor power cut restarts the boards' counts and the homing check can
-    still pass (`docs/robotic_arm.md`). wrist_roll is left out while its drive slips (the user's call, Dec 9:
+    still pass (`docs/platform/robotic_arm.md`). wrist_roll is left out while its drive slips (our call, Dec 9:
     `simgap.mocap.view.SLIPPING`)
   - while it moves, stops the run (0xF7 to every board) when a polled board answers nothing for 0.25 s, and, with
     OptiTrack, when the arm OptiTrack sees comes within 3 cm of the table or 5 mm of itself, or a joint drifts 20° from
     its encoder (`simgap.record.guard`). Stopping halts commanded motion; it cannot hold a joint that lost power.
-    The recording window's "live guard" box turns that OptiTrack watch off for a run (the user's call, Dec 8: with
+    The recording window's "live guard" box turns that OptiTrack watch off for a run (our call, Dec 8: with
     the wrist folded, Motive misread the forearm and the gripper and stopped two runs with the arm fine). It is unticked
-    by default (the user's call), the run's question says when it is off, and each policy trial's `meta.json` keeps `live_guard`.
+    by default (our call), the run's question says when it is off, and each policy trial's `meta.json` keeps `live_guard`.
   - has a `--dry-run` that prints the frames instead of sending them
   - on Ctrl+C, the recording window's STOP, or any exception, sends 0xF7 emergency stop to every mapped CAN motor and
     cuts the gripper's PWM
@@ -121,15 +124,15 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
   lock the port, so two programs would garble each other's frames. `simgap.robot.connect` refuses while another
   program has it open.
 - New motion code moves one joint, slowly, first.
-- **Homing and zeroing are the user's alone**, from robotic-arm's dashboard (the user's rule, Dec 6). No program here
+- **Homing and zeroing are the user's alone**, from robotic-arm's dashboard (our rule, Dec 6). No program here
   sends 0x90 (home parameters), 0x91 (go home) or 0x92 (set zero); `robotic_arm`'s `Arm` refuses them. Nothing moves
   until the user homed all six joints in the dashboard and that homing holds: `simgap.robot.connect` calls
   `Arm.check_homing()` before any motion and writes the encoders' last readings back on the way out
-  (`docs/robotic_arm.md`). A dry run homes its simulated boards in a record of its own, never the user's.
+  (`docs/platform/robotic_arm.md`). A dry run homes its simulated boards in a record of its own, never the user's.
 
 ## Data
 
-- Raw recordings live in `data/` and are never committed. `docs/data.md` covers the layout, and `PLAN.md` says where
+- Raw recordings live in `data/` and are never committed. `docs/data.md` covers the layout, and `docs/project-log.md` says where
   the shared copy lives. Never modify a raw file. Every derived quantity is recomputed from raw.
 - The train/test split is fixed in `configs/` before the data it governs is recorded. Test trials are never used to
   fit anything.
@@ -145,7 +148,7 @@ never the reverse: robotic-arm knows nothing about EC518. Confirmed by the user 
 
 ## Docs
 
-- Docs describe the current state and the reasons for it. `PLAN.md` is the one place for dates, status and open
+- Docs describe the current state and the reasons for it. `docs/project-log.md` is the one place for dates, status and open
   decisions.
 - When a measurement replaces an assumption (a CAN id, a sign, a polling rate, a backlash), update the doc that stated
   the assumption in the same commit.

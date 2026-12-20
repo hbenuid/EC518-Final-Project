@@ -15,7 +15,7 @@ N*s/m, ARMATURE in kg, TORQUE_CAP in N).
 
 import math
 
-# The joints with a motor (docs/hardware.md), in actuator order. DRIVEN are the three that every variant drives, and
+# The joints with a motor (docs/platform/hardware.md), in actuator order. DRIVEN are the three that every variant drives, and
 # the 3-DOF reach's. The "all" variant adds the wrist and the gripper. The gripper's one motor turns a pinion between
 # two racks, so it drives jaw_a, and jaw_b follows through MIMIC.
 DRIVEN = ("base_yaw", "shoulder_pitch", "elbow_pitch")
@@ -29,11 +29,11 @@ MIMIC = {"jaw_b": ("jaw_a", -1.0)}  # jaw_b = -1 * jaw_a. [CAD] the URDF's <mimi
 MIMIC_SOLREF = (0.004, 1.0)
 MIMIC_SOLIMP = (0.95, 0.99, 0.001, 0.5, 2.0)
 
-# The variants (PLAN.md D1). "truncated": nothing past elbow_link except a tip plate. "full": every link, with the
+# The variants (docs/project-log.md D1). "truncated": nothing past elbow_link except a tip plate. "full": every link, with the
 # wrist and jaw joints welded. "all": every link and every joint, each with its motor.
 VARIANTS = ("truncated", "full", "all")
 MOTORS = {"truncated": DRIVEN, "full": DRIVEN, "all": JOINTS}  # the joints each variant drives, in actuator order
-DEFAULT_VARIANT = "full"  # [DESIGN] D1, decided Nov 17 (PLAN.md). The envs move to "all" in S6.
+DEFAULT_VARIANT = "full"  # [DESIGN] D1, decided Nov 17 (docs/project-log.md). The envs move to "all" in S6.
 
 # Name prefix when an env attaches the arm to its own scene, as in Playground's SO-101 ("robot/").
 ATTACHMENT_PREFIX = "arm/"
@@ -49,7 +49,7 @@ POLICY_DT = 0.02  # s, 50 Hz policy, so 10 substeps. [DESIGN] as in ASAP [2]
 GRIPPER_PINION_RADIUS = 14 * 1.02e-3 / 2  # m
 
 # Motor radians per joint radian: motor turns per joint turn, robotic-arm's direction, named `reduction` here. For the
-# jaw it is servo-output radians per metre of jaw travel, 1 / the pinion's pitch radius. [DESIGN] docs/hardware.md
+# jaw it is servo-output radians per metre of jaw travel, 1 / the pinion's pitch radius. [DESIGN] docs/platform/hardware.md
 REDUCTION = {
     "base_yaw": 6.0,  # GT2 belt, 120T on 20T
     "shoulder_pitch": 21.0,  # 21-pin cycloidal
@@ -75,7 +75,7 @@ ROTOR_INERTIA = {
 }
 
 # Motor holding torque, N*m. 0.59 for the 48 mm motors: the 17HS19-2004S1's rating at 2.0 A, the motor robotic-arm's
-# CAD names for the shoulder (Nov 17, the user's call; cycloidal_drive.md §7 assumed 0.45). It holds only with the MKS
+# CAD names for the shoulder (Nov 17, our call; cycloidal_drive.md §7 assumed 0.45). It holds only with the MKS
 # working current set to 2000 mA, which E0 checks and records. 0.40 is typical for the 40 mm motors (17HS4401 class),
 # 0.16 for a 20 mm pancake (17HS08 class). [ESTIMATE] The MG996R's is its stall torque at 4.8 V, 9.4 kgf*cm.
 # [DATASHEET] TowerPro, unverified on the unit.

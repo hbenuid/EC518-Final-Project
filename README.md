@@ -1,77 +1,153 @@
-# Closing the Sim-to-Real Gap on a Low-Cost 3D-Printed Robot Arm
+# Closing the Sim-to-Real Gap with a Learned Delta Action Model
 
-BU EC518 Robot Learning final project, by Benjamin Hsu and Thanumaliyen Jayakumar. **Finished Dec 17, 2026**, when
-the report ([`docs/report.pdf`](docs/report.pdf)) was submitted.
+[![CI](https://github.com/hbenuid/sim2real-delta-action/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hbenuid/sim2real-delta-action/actions/workflows/ci.yml)
 
-Policies trained in simulation miss their targets on real robots, and the gap is largest on low-cost arms. This
-project replicates ASAP's delta action model, which corrects the simulator, on a 3D-printed six-joint arm, and
-compares it with domain randomization on a 6-joint pose reach. Actuator reality shaping, which makes each real joint
-behave like its simulated model, was the proposal's second method; it was dropped on Dec 8 for time (`PLAN.md` D11).
+<p align="center">
+  <img src="docs/media/four_policies.gif" width="800"
+       alt="Four reaching policies on the same held-out target, replayed from motion capture">
+  <br>
+  <sub>Four policies reaching for the same held-out target on the real arm, replayed from motion capture.
+  The one fine-tuned with the learned correction (Δ) settles closest.</sub>
+</p>
 
-The arm's encoders sit before its belt and cycloidal reductions, so the project also asks whether the learned
-correction needs ground truth. It does: the encoders stay within about 2° RMS of the simulator on every joint, while
-OptiTrack motion capture puts the shoulder and elbow 5–6° away, past the encoders. So the delta model is fitted on
-OptiTrack data. A model fitted on the encoders, planned at first, would have had almost nothing to correct.
+A policy trained in simulation misses its targets on a real, low-cost robot arm. We replicate
+[ASAP](https://doi.org/10.15607/RSS.2025.XXI.066)'s **delta action model**: learn from real runs a correction that
+makes the simulator behave like the robot, then fine-tune the policy in the corrected simulator. On the real arm it
+settles **42 mm** from held-out targets, against **60 mm** for the original policy and **63 mm** with domain
+randomization.
 
-On held-out pose targets, scored by OptiTrack, the nominal policy fine-tuned with the delta model settles 42 mm from
-its targets, against 60 mm for the nominal policy and 63 mm for domain randomization. Motion capture is needed once,
-to fit the correction. The deployed policy runs on its encoders alone.
+**[Report (PDF)](docs/report.pdf)** · [Slides](docs/presentation.pdf) · [Proposal](docs/proposal.pdf)
 
-- **Report** (Dec 17): [`docs/report.pdf`](docs/report.pdf), built from `report/`
-- **Proposal**: [`docs/proposal.pdf`](docs/proposal.pdf)
-- **Presentation** (Dec 9): [`docs/presentation.pdf`](docs/presentation.pdf). The deck builds with
-  `runs/presentation/render.sh`, from the Google deck's download and the media beside it (both git-ignored).
-- **Plan**: [`PLAN.md`](PLAN.md), as the project ended: what was done when, and what was dropped
-- **Working rules** (git, uv, the submodule, hardware safety, SCC): [`AGENTS.md`](AGENTS.md)
-- **The arm**: [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned at `third_party/robotic-arm`. Its
-  driver package, `robotic_arm`, comes in with the `robot` extra.
+<sub>BU EC518 Robot Learning final project, Fall 2026. Benjamin Hsu and Thanumaliyen Jayakumar.</sub>
 
-## Getting started
+## How it works
+
+**1. Train in simulation.** PPO in [MuJoCo Playground](https://doi.org/10.15607/RSS.2025.XXI.020) teaches a six-joint
+arm to reach a target position and orientation, with and without domain randomization (DR), under the real arm's
+speed and acceleration limits.
+
+**2. Run it on the real arm, under motion capture.** The arm's encoders sit before its belts and gearboxes, so they
+can't see where the arm really is. OptiTrack can: the shoulder and elbow end up 5–6° from what the encoders report,
+while the encoders agree with the simulator to within about 2°.
+
+<p align="center"><img src="docs/media/lab_collection.gif" width="560" alt="The arm reaching under OptiTrack in the lab"></p>
+
+**3. Learn the gap.** A small network Δ, trained with PPO on 35 minutes of real runs, adds a correction to each action
+so that the simulator reproduces the real arm. Replayed runs go from 3.5° to 1.5° RMS off the real joints, and the
+corrected simulator predicts each policy's real error to within a few millimeters before it runs.
+
+<p align="center">
+  <img src="docs/media/sim_vs_delta.gif" width="640"
+       alt="The original policy in the original simulator (blue ghost) and the corrected one (solid)">
+  <br>
+  <sub>The original policy on the nine test targets, in the original simulator (blue ghost) and the corrected one
+  (solid). The original simulator put it 33 mm from its targets, the corrected one 61 mm. The real arm settled 64 mm
+  away.</sub>
+</p>
+
+**4. Fine-tune, then run again.** Fine-tuned in the corrected simulator, the policy learns to aim where the real tip
+lands. It still runs on its encoders alone: motion capture is needed once, to fit Δ.
+
+| Original policy | Fine-tuned with Δ |
+|:---:|:---:|
+| <img src="docs/media/real_nominal.gif" width="400" alt="The original policy on the real arm"> | <img src="docs/media/real_delta.gif" width="400" alt="The fine-tuned policy on the real arm"> |
+
+<sub>The same target on the real arm. Left of each: a phone video. Right: the arm as OptiTrack sees it (orange) over
+the simulator's preview (green).</sub>
+
+## Results
+
+Held-out targets, scored by OptiTrack. Each range spans the policy's rounds on the arm (medians per round, in mm).
+
+| Policy | Tip to target | What its encoders reported | Jitter while holding |
+|---|:---:|:---:|:---:|
+| Original (nominal) | 59–67 | 26–41 | 5–13 |
+| Domain randomization | 63–66 | 25–27 | 8–11 |
+| DR + Δ, as in ASAP | 48–59 | 73 | 14–18 |
+| **Nominal + Δ** | **36–40** | 66–71 | **3–6** |
+
+By their encoders the original policies are close; the Δ policies aim off by what the encoders can't see. Target by
+target, nominal + Δ beats the original on 6 of 7 targets (p = 0.047) and DR on 7 of 7 (p = 0.016). Domain
+randomization alone did not help.
+
+## Platform
+
+<img src="report/figures/arm_pose_a.jpg" width="220" align="right" alt="The arm with its OptiTrack markers">
+
+A six-joint, 3D-printed desktop arm: closed-loop NEMA 17 steppers on a CAN bus, driving the joints through belts, a
+planetary gearbox and a cycloidal drive, with 19 OptiTrack markers on four rigid bodies. The simulator builds the arm
+from its URDF, and every move on the real arm keeps the simulator's speed and acceleration limits. The arm's own
+design, CAD and driver live in [robotic-arm](https://github.com/hbenuid/robotic-arm), pinned here as a submodule.
+
+<br clear="right">
+
+## Run it
 
 ```sh
-git clone --recurse-submodules https://github.com/hbenuid/EC518-Final-Project.git
-cd EC518-Final-Project
-uv sync --extra sim --extra cpu --extra robot   # desktop; SCC: --extra sim --extra cuda (docs/scc.md)
-git config core.hooksPath .githooks             # the pre-commit hook: ruff and ty before each commit
-uv run pytest                                   # includes: the arm's URDF loads in MuJoCo
-uv run ruff check
-uv run ty check                                 # types (pyproject.toml [tool.ty])
+git clone --recurse-submodules https://github.com/hbenuid/sim2real-delta-action.git
+cd sim2real-delta-action
+uv sync --extra sim --extra cpu      # Python 3.13, MuJoCo Playground 1.0.1, PyTorch (CPU)
+uv run pytest                        # no hardware, network or GPU needed
+uv run python -m simgap.sim.view     # drive the simulated arm by hand
 ```
 
-Install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh` (Linux) or `brew install uv` (macOS).
+<details>
+<summary><b>Train and evaluate in simulation</b></summary>
 
-The report builds with `make` in `report/`. It uses Tectonic if installed (`brew install tectonic`, as for the
-proposal), otherwise latexmk, which needs the IEEE class: `sudo dnf install texlive-ieeetran` on Fedora.
+```sh
+uv run python -m simgap.sim.train --env=ArmReachPoseDash10-DR --device=cpu --logdir=runs/dr_s0 \
+  --overrides='{"max_iterations": 800}'
+uv run python -m simgap.sim.evaluate --env=ArmReachPoseDash10-DR runs/dr_s0/model_799.pt
+```
 
-## Layout
+`simgap.sim.train` takes every Playground trainer flag. The delta model is the `ArmDeltaAction` task, and fine-tuning
+with it frozen is `ArmReachPoseDash10-Delta` / `-DR-Delta` ([docs/methods.md](docs/methods.md)). Training on a GPU
+cluster: [docs/scc.md](docs/scc.md).
+</details>
+
+<details>
+<summary><b>The real arm</b></summary>
+
+`uv sync --extra sim --extra cpu --extra robot` adds the CAN driver and the OptiTrack client.
+`uv run python -m simgap.record.window` previews each run in simulation and checks it against the table, the arm itself
+and the motors' torque, then runs and records it. It stops the arm if a motor goes silent or, with OptiTrack, if the
+arm comes close to the table or to itself. The safety rules are in [AGENTS.md](AGENTS.md), and the arm's setup in
+[docs/platform/](docs/platform/).
+</details>
+
+<details>
+<summary><b>Repository layout and checks</b></summary>
 
 ```
-PLAN.md                  the plan as the project ended: milestones, tasks, decisions, risks
-AGENTS.md                working rules (Claude Code reads it; they hold for people too)
-docs/
-  report.pdf             the final report (Dec 17), as built from report/
-  proposal.pdf           the revised proposal
-  presentation.pdf       the Dec 9 final presentation
-  hardware.md            the arm: joints, reductions, encoders, CAN, the limits that shape the experiments
-  sim.md                 Playground 1.0.1 stack, the arm's scene, environments, randomization, sysid
-  methods.md             DR and the delta action model (reality shaping, dropped): what is implemented and how
-  mocap.md               OptiTrack: markers, rigid bodies, NatNet, joint angles from poses
-  data.md                trial log format, the one clock, train/test splits
-  experiments.md         E0-E2: protocols, metrics, which question each answers
-  scc.md                 training on BU SCC
-  papers/                git-ignored local copies: ASAP, reality shaping, the MKS CAN manual V1.0.9
 src/simgap/
-  sim/                   the arm's MjSpec scene, Playground 1.0.1 environments, training entry point
-  robot/                 the experiment layer over robotic_arm: the dashboard's limits, speed and ramp, e-stop
-  mocap/                 NatNet client, joint angles from rigid-body poses
-  record/                the recording window (policy runs, rest, sync), E1's outdated one, the logger, the sim checks
-  methods/               the delta action model
-  analysis/              gap decomposition, metrics, report figures
-configs/                 experiment configs, TOML: E1's trials, E2's targets (splits are fixed here before recording)
-scc/                     SCC job templates
-tests/                   pytest; no hardware, network or GPU
-report/                  final report (IEEEtran; `make` in report/)
-third_party/robotic-arm/ submodule: the arm's CAD, URDF and driver (the robotic_arm package and its CLI)
-data/, runs/             git-ignored: recorded trials, training outputs (runs/presentation/'s deck build script is tracked)
-media/                   git-ignored: the deck, its videos, the Lab footage (media/README.md)
+  sim/         the arm's MuJoCo scene, built from the URDF; Playground tasks; training and evaluation
+  methods/     the delta action model, and fine-tuning with it
+  record/      the recording window, the policy loop on the real arm, safety checks
+  mocap/       OptiTrack (NatNet) client, joint angles from rigid-body poses
+  robot/       the experiment layer over the arm's driver
+  analysis/    every figure and table in the report, from the recorded runs
+docs/          methods, simulation, experiments, motion capture, data format, platform, project log
+report/        the report's LaTeX source (`make` in report/)
+configs/       experiment configs: targets and the train/test split
+tests/         pytest, against a simulated bus
 ```
+
+`uv run ruff check`, `uv run ty check` and `uv run pytest` run in CI on every pull request and push to `main`.
+The working rules, for people and for Claude Code, are in [AGENTS.md](AGENTS.md), and how the project ran, decision
+by decision, is in [docs/project-log.md](docs/project-log.md).
+</details>
+
+## Citation
+
+```bibtex
+@techreport{hsu2026sim2real,
+  title       = {Closing the Sim-to-Real Gap on a Low-Cost 3D-Printed Robot Arm},
+  author      = {Hsu, Benjamin and Jayakumar, Thanumaliyen},
+  institution = {Boston University, EC518 Robot Learning},
+  year        = {2026}
+}
+```
+
+Builds on [ASAP](https://doi.org/10.15607/RSS.2025.XXI.066) (He et al., RSS 2025) and
+[MuJoCo Playground](https://doi.org/10.15607/RSS.2025.XXI.020) (Zakka et al., RSS 2025). MIT licensed
+([LICENSE](LICENSE)).
