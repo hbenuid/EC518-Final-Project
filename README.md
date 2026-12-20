@@ -12,11 +12,11 @@
 
 A policy trained in simulation misses its targets on a real, low-cost robot arm. We replicate
 [ASAP](https://doi.org/10.15607/RSS.2025.XXI.066)'s **delta action model**: learn from real runs a correction that
-makes the simulator behave like the robot, then fine-tune the policy in the corrected simulator. On the real arm it
-settles **42 mm** from held-out targets, against **60 mm** for the original policy and **63 mm** with domain
-randomization.
+makes the simulator behave like the robot, then fine-tune the policy in the corrected simulator. On the real arm,
+averaged over the same held-out targets, it settles **42 mm** from them, against **60 mm** for the original policy
+and **63 mm** with domain randomization.
 
-**[Report (PDF)](docs/report.pdf)** · [Slides](docs/presentation.pdf) · [Proposal](docs/proposal.pdf)
+**[Report (PDF)](docs/report.pdf)** · [Slides](docs/presentation.pdf)
 
 <sub>BU EC518 Robot Learning final project, Fall 2026. Benjamin Hsu and Thanumaliyen Jayakumar.</sub>
 
@@ -48,27 +48,34 @@ corrected simulator predicts each policy's real error to within a few millimeter
 **4. Fine-tune, then run again.** Fine-tuned in the corrected simulator, the policy learns to aim where the real tip
 lands. It still runs on its encoders alone: motion capture is needed once, to fit Δ.
 
-| Original policy | Fine-tuned with Δ |
+| Original policy: **67 mm** off | Fine-tuned with Δ: **38 mm** off |
 |:---:|:---:|
 | <img src="docs/media/real_nominal.gif" width="400" alt="The original policy on the real arm"> | <img src="docs/media/real_delta.gif" width="400" alt="The fine-tuned policy on the real arm"> |
 
-<sub>The same target on the real arm. Left of each: a phone video. Right: the arm as OptiTrack sees it (orange) over
-the simulator's preview (green).</sub>
+<sub>Test target 09 on the real arm. The original policy settled 67 mm from it while its encoders said 26 mm. The
+fine-tuned one settled 38 mm away while its encoders said 61 mm. Left of each: a phone video. Right: the arm as
+OptiTrack sees it (orange) over the simulator's preview (green).</sub>
 
 ## Results
 
-Held-out targets, scored by OptiTrack. Each range spans the policy's rounds on the arm (medians per round, in mm).
+Held-out targets, scored by OptiTrack over the last 2 s of each 14 s hold: how far the tip settled from the target,
+how far the arm's own encoders put it, and how much the tip moved (RMS). Each range spans the policy's rounds on the
+arm (medians per round, in mm).
 
-| Policy | Tip to target | What its encoders reported | Jitter while holding |
+| Policy | Tip to target | By its encoders | Jitter while holding |
 |---|:---:|:---:|:---:|
 | Original (nominal) | 59–67 | 26–41 | 5–13 |
 | Domain randomization | 63–66 | 25–27 | 8–11 |
 | DR + Δ, as in ASAP | 48–59 | 73 | 14–18 |
 | **Nominal + Δ** | **36–40** | 66–71 | **3–6** |
 
-By their encoders the original policies are close; the Δ policies aim off by what the encoders can't see. Target by
-target, nominal + Δ beats the original on 6 of 7 targets (p = 0.047) and DR on 7 of 7 (p = 0.016). Domain
-randomization alone did not help.
+The encoders can't see the gap: they put the original policies 25–41 mm from the target, while OptiTrack measures
+59–67.
+The Δ policies aim where their encoders say they are 66–73 mm off, because that is where the real tip lands.
+
+Target by target, nominal + Δ beats the original on 6 of 7 targets (42 against 60 mm, p = 0.047) and DR on 7 of 7
+(42 against 63 mm, p = 0.016). ASAP's own recipe, DR + Δ, was closer than DR on 6 of 8 targets (51 against 68 mm),
+but not significantly (p = 0.20). Domain randomization alone did not help.
 
 ## Platform
 
@@ -88,21 +95,23 @@ git clone --recurse-submodules https://github.com/hbenuid/sim2real-delta-action.
 cd sim2real-delta-action
 uv sync --extra sim --extra cpu      # Python 3.13, MuJoCo Playground 1.0.1, PyTorch (CPU)
 uv run pytest                        # no hardware, network or GPU needed
-uv run python -m simgap.sim.view     # drive the simulated arm by hand
+uv run python -m simgap.sim.view     # drive the simulated arm by hand (macOS: mjpython in place of python)
 ```
 
 <details>
 <summary><b>Train and evaluate in simulation</b></summary>
 
 ```sh
-uv run python -m simgap.sim.train --env=ArmReachPoseDash10-DR --device=cpu --logdir=runs/dr_s0 \
+uv sync --extra sim --extra cuda     # an NVIDIA GPU (CUDA 13), in place of --extra cpu
+uv run python -m simgap.sim.train --env=ArmReachPoseDash10-DR --device=cuda --logdir=runs/dr_s0 \
   --overrides='{"max_iterations": 800}'
 uv run python -m simgap.sim.evaluate --env=ArmReachPoseDash10-DR runs/dr_s0/model_799.pt
 ```
 
-`simgap.sim.train` takes every Playground trainer flag. The delta model is the `ArmDeltaAction` task, and fine-tuning
-with it frozen is `ArmReachPoseDash10-Delta` / `-DR-Delta` ([docs/methods.md](docs/methods.md)). Training on a GPU
-cluster: [docs/scc.md](docs/scc.md).
+Our 800-iteration runs took 6–10 minutes on SCC's GPUs (0.44–0.72 s an iteration). `--device=cpu` works, but only
+for short test runs. `simgap.sim.train` takes every Playground trainer flag. The delta model is the `ArmDeltaAction`
+task, and fine-tuning with it frozen is `ArmReachPoseDash10-Delta` / `-DR-Delta` ([docs/methods.md](docs/methods.md)).
+Training on a GPU cluster: [docs/scc.md](docs/scc.md).
 </details>
 
 <details>
