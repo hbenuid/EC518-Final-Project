@@ -136,18 +136,3 @@ tests/         pytest, against a simulated bus
 The working rules, for people and for Claude Code, are in [AGENTS.md](AGENTS.md), and how the project ran, decision
 by decision, is in [docs/project-log.md](docs/project-log.md).
 </details>
-
-## Citation
-
-```bibtex
-@techreport{hsu2026sim2real,
-  title       = {Closing the Sim-to-Real Gap on a Low-Cost 3D-Printed Robot Arm},
-  author      = {Hsu, Benjamin and Jayakumar, Thanumaliyen},
-  institution = {Boston University, EC518 Robot Learning},
-  year        = {2026}
-}
-```
-
-Builds on [ASAP](https://doi.org/10.15607/RSS.2025.XXI.066) (He et al., RSS 2025) and
-[MuJoCo Playground](https://doi.org/10.15607/RSS.2025.XXI.020) (Zakka et al., RSS 2025). MIT licensed
-([LICENSE](LICENSE)).
