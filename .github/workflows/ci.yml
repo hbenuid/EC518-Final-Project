@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true   # the robot extra installs robotic_arm from third_party/robotic-arm, and the URDF test reads it
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2   # setup-uv publishes no floating major tag
         with:
           version: "0.13.6"   # the uv that wrote uv.lock (docs/scc.md)
           enable-cache: true
