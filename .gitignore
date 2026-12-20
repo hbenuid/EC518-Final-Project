@@ -33,4 +33,5 @@ docs/papers/
 MUJOCO_LOG.TXT
 
 # Media too big for git: the deck, its videos, the Lab footage (media/README.md). docs/presentation.pdf is the PDF.
-media/
+# Anchored to the top level: docs/media/ holds the README's GIFs, which are tracked.
+/media/
